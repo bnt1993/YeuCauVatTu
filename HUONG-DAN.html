@@ -4,12 +4,18 @@
 <style>main{max-width:820px}ol,ul{margin:0;padding-left:22px;display:grid;gap:8px}h2{margin-bottom:4px}code{background:#e9edf0;padding:1px 6px;overflow-wrap:anywhere}</style></head>
 <body><main>
 <h1>Hướng dẫn phần mềm đặt vật tư</h1>
-<section class="sheet stack"><h2>Bản đóng gói .exe</h2>
-<p>Nếu bạn dùng bản <code>.exe</code> thì không cần cài Python, bỏ qua các bước cài Python và tải thư viện bên dưới.</p>
-<ul><li><b>DatVatTu-ChayThu.exe</b> thay cho CHAY-THU.bat. Bấm đúp là chạy, có sẵn tài khoản mẫu.</li>
-<li><b>DatVatTu.exe</b> thay cho CHAY-PHAN-MEM.bat. Để file trong thư mục riêng như <code>C:\DatVatTu</code>, vì dữ liệu nằm trong thư mục <code>data</code> ngay cạnh file.</li>
-<li><b>Cài máy chủ:</b> chỉ cần bấm đúp TU-CHAY-CUNG-MAY-CHU.bat (để cùng thư mục với DatVatTu.exe), chọn Yes, rồi tạo tài khoản quản trị ở trang vừa mở. Không cần mở DatVatTu.exe trước.</li>
-<li>Windows có thể báo “Windows protected your PC” vì file chưa có chữ ký số. Chọn More info rồi Run anyway. Nếu máy công ty chặn hẳn, nhờ IT cho phép file này.</li></ul></section>
+<section class="sheet stack"><h2>Cách nhanh nhất: mở file .exe</h2>
+<ol><li>Chép <b>DatVatTu.exe</b> vào một thư mục cố định trên máy làm máy chủ, ví dụ <code>C:\DatVatTu</code>. Không cần cài Python.</li>
+<li>Bấm đúp để mở. Lần đầu Windows hỏi quyền mở tường lửa, chọn <b>Yes</b> để máy khác vào được.</li>
+<li>Cửa sổ phần mềm tự hiện. Tạo tài khoản quản trị.</li>
+<li>Bấm chuột phải vào biểu tượng ở khay hệ thống (góc phải, cạnh đồng hồ), chọn <b>Địa chỉ cho máy khác</b> để lấy địa chỉ dạng <code>http://TÊN-MÁY:8080</code>.</li></ol>
+<ul><li>Đóng cửa sổ thì máy chủ vẫn chạy. Muốn dừng hẳn, chọn <b>Dừng máy chủ và thoát</b> ở biểu tượng khay.</li>
+<li>Phần mềm tự bật khi bạn đăng nhập Windows. Tắt hoặc bật lại ở biểu tượng khay. Máy cần được bật và đã đăng nhập Windows thì mọi người mới dùng được.</li>
+<li>Dữ liệu nằm trong hồ sơ người dùng, mở bằng <b>Mở thư mục dữ liệu</b> ở biểu tượng khay. Cập nhật bản mới: dừng máy chủ, chép đè file .exe, mở lại.</li>
+<li>Nếu cổng 8080 đang bận, phần mềm tự chọn cổng khác và giữ nguyên cổng đó. Địa chỉ đúng luôn nằm ở biểu tượng khay.</li>
+<li><b>DatVatTu-ChayThu.exe</b> là bản dùng thử có sẵn tài khoản mẫu, dữ liệu riêng, chỉ mở được trên chính máy đó.</li>
+<li>Windows có thể báo “Windows protected your PC” vì file chưa có chữ ký số. Chọn More info rồi Run anyway. Nếu máy công ty chặn hẳn, nhờ IT cho phép.</li></ul>
+<p>Các phần “Chạy thử trước” và “Cài trên máy chủ Windows” ngay dưới đây chỉ dành cho bản mã nguồn dùng Python.</p></section>
 <section class="sheet stack"><h2>Chạy thử trước</h2>
 <ol><li>Giải nén cả thư mục vào ổ đĩa, ví dụ <code>C:\DatVatTu</code>. Không chạy trực tiếp trong file zip.</li>
 <li>Nếu máy chưa có Python, tải tại <a href="https://www.python.org/downloads/">python.org/downloads</a> và tick “Add python.exe to PATH” khi cài.</li>

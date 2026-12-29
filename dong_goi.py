@@ -18,6 +18,7 @@ def icon(path):
     for x, color in ((40, "#ffffff"), (104, "#f2b705"), (168, "#6d7f8f")):
         d.rectangle((x, 104, x + 48, 160), fill=color)
     im.save(path, sizes=[(s, s) for s in (16, 32, 48, 64, 128, 256)])
+    im.save(HERE / "static/icon.png")
 
 
 def guide(path):
@@ -36,12 +37,10 @@ if __name__ == "__main__":
     (HERE / "build").mkdir(exist_ok=True)
     icon(HERE / "build/icon.ico")
     PyInstaller.__main__.run([
-        "khoi_dong.py", "--onefile", "--console", "--noconfirm", "--clean", "--name", "DatVatTu",
+        "khoi_dong.py", "--onefile", "--noconsole", "--noconfirm", "--clean", "--name", "DatVatTu",
         "--icon", str(HERE / "build/icon.ico"), "--distpath", str(OUT), "--specpath", "build", "--workpath", "build",
         "--exclude-module", "numpy", "--exclude-module", "tkinter",
         "--add-data", f"{HERE / 'templates'}{os.pathsep}templates", "--add-data", f"{HERE / 'static'}{os.pathsep}static"])
     exe = next(OUT.glob("DatVatTu*"))
     shutil.copy2(exe, exe.with_name("DatVatTu-ChayThu" + exe.suffix))
-    for name in ("TU-CHAY-CUNG-MAY-CHU.bat", "TAT-TU-CHAY.bat", "may-chu.ps1"):
-        shutil.copy2(HERE / name, OUT / name)
     guide(OUT / "HUONG-DAN.html")

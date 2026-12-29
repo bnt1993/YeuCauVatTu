@@ -65,7 +65,7 @@ def wants_json():
 
 @app.before_request
 def gate():
-    if request.endpoint == "static":
+    if request.endpoint in ("static", "alive"):
         return None
     session.setdefault("csrf", secrets.token_hex(16))
     g.user = None
@@ -91,6 +91,12 @@ def gate():
     if g.user["must_change"] and request.endpoint not in ("password", "logout"):
         return redirect(url_for("password"))
     return None
+
+
+@app.get("/dang-chay")
+def alive():
+    """Để bản .exe nhận ra máy chủ của chính nó."""
+    return "dat-vat-tu", {"Content-Type": "text/plain"}
 
 
 @app.after_request
@@ -245,7 +251,7 @@ def login():
             with _fails_lock:
                 _fails.setdefault(key, []).append(time.time())
             error = "Tên đăng nhập hoặc mật khẩu không đúng."
-    return render_template("login.html", error=error, next=nxt), 401 if error else 200
+    return render_template("login.html", error=error, next=nxt, trial=os.environ.get("VATTU_TRIAL")), 401 if error else 200
 
 
 @app.post("/dang-xuat")

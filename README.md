@@ -13,7 +13,12 @@ Nhân viên yêu cầu → Nhân viên kho → Sup → Head of Hall → Head of 
 - Báo cáo theo vật tư, máy, khu vực và thời gian chờ ở từng cấp.
 - Phân quyền theo hall. Bắt đầu với Hall 1, gồm các khu vực KS, VK, TOOLROOM.
 
-## Cài trên Windows
+## Cài trên Windows, không cần Python
+
+1. Mở mục [Actions](../../actions), chọn lần chạy mới nhất có dấu xanh, tải **DatVatTu-exe** ở phần Artifacts.
+2. Giải nén vào `C:\DatVatTu`, mở `DatVatTu.exe`. Máy chủ chạy và cửa sổ phần mềm tự hiện.
+
+## Cài từ mã nguồn
 
 1. Tải mã nguồn (Code → Download ZIP), giải nén vào ổ đĩa, ví dụ `C:\DatVatTu`.
 2. Cài Python từ [python.org](https://www.python.org/downloads/), tick “Add python.exe to PATH”.
@@ -40,6 +45,6 @@ Thư mục `data` chứa phiếu, ảnh, tài khoản và mật khẩu gửi mai
 | `db.py` | Cơ sở dữ liệu SQLite và sao lưu |
 | `may-chu.ps1` | Đăng ký chạy nền cùng Windows |
 
-Đóng gói `.exe` trên Windows: `pip install -r requirements.txt pyinstaller`, rồi `python dong_goi.py`. Kết quả nằm trong `dist/DatVatTu`. GitHub Actions cũng tạo sẵn bản này sau mỗi lần cập nhật, trong mục Artifacts của lần chạy.
+Đóng gói `.exe` trên Windows: `pip install -r requirements.txt pyinstaller pystray`, rồi `python dong_goi.py`. Kết quả nằm trong `dist/DatVatTu`. GitHub Actions cũng tạo sẵn bản này sau mỗi lần cập nhật, trong mục Artifacts của lần chạy.
 
 Chạy kiểm tra: `pip install -r requirements.txt requests`, rồi `python tests/kiem_tra.py`.

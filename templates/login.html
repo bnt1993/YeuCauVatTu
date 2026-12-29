@@ -4,6 +4,7 @@
 {% block body %}
 <form class="sheet stack" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="next" value="{{ next }}">
 <h1>Đặt vật tư</h1>
+{% if trial %}<div class="notice warn">Bản chạy thử, mật khẩu chung <b>thu12345</b>. Đăng nhập lần lượt: nhanvien, kho, sup-ca-1, head-hall-1, head-bt. Quản trị: admin.</div>{% endif %}
 {% if error %}<p class="bad strong" role="alert">{{ error }}</p>{% endif %}
 <div class="field"><label for="username">ID nhân viên</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" required autofocus></div>
 <div class="field"><label for="password">Mật khẩu</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>

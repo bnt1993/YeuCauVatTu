@@ -4,7 +4,8 @@ import sys
 from pathlib import Path
 
 HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
-os.environ["VATTU_DATA"] = str(HOME / "data-mau")
+os.environ.setdefault("VATTU_DATA", str(HOME / "data-mau"))
+os.environ["VATTU_TRIAL"] = "1"
 os.environ.setdefault("VATTU_PORT", "8081")
 
 import app  # noqa: E402
@@ -39,4 +40,5 @@ if not stock.has_catalog(con):
         ("10041276", "Cảm biến tiệm cận M12", "PC", 3, "B-02-04")]}, True, True)
 con.close()
 print("\n  BAN CHAY THU. Mat khau chung: " + PASSWORD + "\n  Tai khoan: " + ", ".join(p[0] for p in PEOPLE))
-app.run("127.0.0.1")
+if __name__ == "__main__":
+    app.run("127.0.0.1")

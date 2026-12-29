@@ -53,33 +53,80 @@ jobs:
           if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) { throw 'Tat roi ma van chay' }
       - name: Đóng gói .exe
         run: |
-          pip install pyinstaller
+          pip install pyinstaller pystray
           python dong_goi.py
           Get-ChildItem dist/DatVatTu | Select-Object Name, Length
       - name: Chạy toàn bộ kiểm tra trên DatVatTu.exe
         run: |
           $env:VATTU_EXE = "$PWD\dist\DatVatTu\DatVatTu.exe"
           python tests/kiem_tra.py
-      - name: Bấm đúp bản chạy thử, rồi chạy nền bản thật
+      - name: Bấm đúp .exe như người dùng, rồi chạy nền như dịch vụ
         shell: powershell
         run: |
+          function Test-Web($port) {
+            for ($i = 0; $i -lt 60; $i++) {
+              Start-Sleep 1
+              try { if ((Invoke-WebRequest "http://localhost:$port/dang-chay" -UseBasicParsing).Content -eq 'dat-vat-tu') { return $i } } catch { }
+            }
+            throw "Cong $port khong len"
+          }
           # Thư mục khác, không có Python trong PATH: giống máy của người dùng
           $dir = 'C:\Dat vat tu'
-          Copy-Item dist\DatVatTu $dir -Recurse
+          New-Item -ItemType Directory $dir | Out-Null
+          Copy-Item dist\DatVatTu\* $dir
+          Copy-Item may-chu.ps1, *.bat $dir
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:VATTU_IM_LANG = '1'
+          $home2 = "$env:LOCALAPPDATA\DatVatTu"
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
           Start-Process "$dir\DatVatTu-ChayThu.exe"
-          $ok = $false
-          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
-            Start-Sleep 1
-            try { $r = Invoke-WebRequest 'http://localhost:8081/dang-nhap' -UseBasicParsing -SessionVariable s; $ok = $true } catch { }
-          }
-          if (-not $ok) { throw 'Ban chay thu khong len' }
-          "Ban chay thu len sau $i giay"
+          "Ban chay thu len sau $(Test-Web 8081) giay"
+          $r = Invoke-WebRequest 'http://localhost:8081/dang-nhap' -UseBasicParsing -SessionVariable s
+          if ($r.Content -notmatch 'thu12345') { throw 'Thieu goi y tai khoan mau' }
           $csrf = [regex]::Match($r.Content, 'name="csrf" value="(\w+)"').Groups[1].Value
           $r = Invoke-WebRequest 'http://localhost:8081/dang-nhap' -UseBasicParsing -WebSession $s -Method Post -Body @{ csrf = $csrf; username = 'nhanvien'; password = 'thu12345' }
-          if ($r.Content -notmatch 'data-suggest|loc=') { throw 'Khong dang nhap duoc ban thu' }
-          if (-not (Test-Path "$dir\data-mau\vattu.db")) { throw 'Du lieu khong nam canh file exe' }
-          Get-Process DatVatTu-ChayThu | Stop-Process -Force
+          if ($r.Content -notmatch 'loc=') { throw 'Khong dang nhap duoc ban thu' }
+
+          # 8080 đang bị phần mềm khác chiếm: phải tự chọn cổng khác
+          $other = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Any, 8080); $other.Start()
+          Start-Process "$dir\DatVatTu.exe"
+          "Ban that len o cong 8090 sau $(Test-Web 8090) giay"
+          $other.Stop()
+          Get-Process DatVatTu | Stop-Process -Force
+          Start-Sleep 1
+          Remove-Item "$home2\data" -Recurse -Force
+          netsh advfirewall firewall delete rule name=DatVatTu | Out-Null
+          Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run DatVatTu
+
+          Start-Process "$dir\DatVatTu.exe"
+          "Ban that len sau $(Test-Web 8080) giay"
+          Start-Sleep 5
+          if (-not (Test-Path "$home2\data\vattu.db") -or (Test-Path "$dir\data")) { throw 'Sai cho luu du lieu' }
+          $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).DatVatTu
+          "Tu bat: $run"
+          if ($run -ne "`"$dir\DatVatTu.exe`" --an") { throw 'Chua tu bat cung Windows' }
+          $rule = Get-NetFirewallRule -DisplayName DatVatTu
+          $port = ($rule | Get-NetFirewallPortFilter).LocalPort
+          "Tuong lua: cong $port, $($rule.Profile)"
+          if ($port -ne '8080' -or "$($rule.Profile)" -match 'Public') { throw 'Sai tuong lua' }
+          $win = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match '--app=http://localhost:8080/' }
+          if (-not $win) { throw 'Khong mo cua so phan mem' }
+          "Da mo cua so phan mem"
+          $n = @(Get-Process DatVatTu).Count
+          if (Get-Process DatVatTu | Where-Object { $_.MainWindowHandle -ne 0 }) { throw 'Con cua so den hoac hop thoai' }
+          Start-Process "$dir\DatVatTu.exe" -Wait          # mở lần hai: chỉ mở cửa sổ rồi thoát
+          if (@(Get-Process DatVatTu).Count -ne $n) { throw 'Chay hai may chu' }
+          "Mo lan hai dung chung may chu ($n tien trinh)"
+          $code = try { (Invoke-WebRequest "http://${env:COMPUTERNAME}:8080/" -UseBasicParsing).StatusCode } catch { [int]$_.Exception.Response.StatusCode }
+          "Mo bang ten may: $code"
+          Get-Process DatVatTu | Stop-Process -Force
+          Start-Sleep 1
+          Start-Process "$dir\DatVatTu.exe" -ArgumentList '--an'
+          "Tu bat cung Windows len sau $(Test-Web 8080) giay"
+          Get-Process DatVatTu, DatVatTu-ChayThu | Stop-Process -Force
+          Start-Sleep 1
+
           powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1"
           if ($LASTEXITCODE -ne 0) { Get-ScheduledTaskInfo DatVatTu; Get-Content "$dir\data\vattu.log" -ErrorAction SilentlyContinue; throw 'Khong chay nen duoc' }
           $id = (Get-NetTCPConnection -LocalPort 8080 -State Listen).OwningProcess | Select-Object -First 1
