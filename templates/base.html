@@ -16,7 +16,7 @@
  'stock': 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9', 'swap': 'M7 7h12l-3-3M17 17H5l3 3',
  'report': 'M5 20V11M12 20V4M19 20v-6', 'people': 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c1.9.9 3 2.9 3 5.5',
  'gear': 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
- 'mail': 'M4 6h16v12H4zM4 7l8 6 8-6', 'key': 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z', 'out': 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9', 'fold': 'M15 6l-6 6 6 6', 'menu': 'M4 7h16M4 12h16M4 17h16'} %}
+ 'log': 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3', 'mail': 'M4 6h16v12H4zM4 7l8 6 8-6', 'key': 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z', 'out': 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9', 'fold': 'M15 6l-6 6 6 6', 'menu': 'M4 7h16M4 12h16M4 17h16'} %}
 {% macro icon(k) %}<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icons[k] }}"/></svg>{% endmacro %}
 {% macro link(url, k, text, on, n=0) %}<a href="{{ url }}" title="{{ text }}" {% if on %}aria-current="page"{% endif %}>{{ icon(k) }}<span class="txt">{{ text }}</span>{% if n %}<b class="count">{{ n }}</b>{% endif %}</a>{% endmacro %}
 {% set here = request.endpoint %}{% set tab = request.args.get('loc') %}
@@ -40,6 +40,7 @@
 {% if user.role in flow.APPROVER_ROLES or user.is_admin %}{{ link(url_for('report_page'), 'report', 'Báo cáo', here == 'report_page') }}{% endif %}
 {% if user.is_admin %}<hr>
 {{ link(url_for('users'), 'people', 'Tài khoản', here in ('users', 'user_form', 'staff_import')) }}
+{{ link(url_for('activity'), 'log', 'Nhật ký', here == 'activity') }}
 {{ link(url_for('config'), 'gear', 'Cài đặt', here == 'config') }}
 {{ link(url_for('mails'), 'mail', 'Mail đã gửi', here == 'mails') }}{% endif %}
 </nav>

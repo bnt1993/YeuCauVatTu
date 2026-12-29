@@ -141,6 +141,7 @@ def _mail_step(con):
             log.exception("Lỗi ở %s", job.__name__)
     mailer.run_once(con)
     db.daily_backup()
+    db.prune_activity(con)
 
 
 def start():

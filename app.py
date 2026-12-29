@@ -59,6 +59,57 @@ def _close(_):
         c.close()
 
 
+# ---------- Nhật ký sử dụng và người đang online ----------
+
+ONLINE_SECONDS = 150            # trang đang mở báo có mặt mỗi 60 giây
+_online = {}                    # (id tài khoản, IP, thiết bị) -> lần cuối thấy
+_online_lock = threading.Lock()
+
+
+def device():
+    """Tên ngắn của thiết bị, ví dụ 'Edge, Windows'."""
+    ua = request.headers.get("User-Agent", "")
+    browser = next((n for k, n in (("Edg", "Edge"), ("Chrome", "Chrome"), ("Firefox", "Firefox"), ("Safari", "Safari"))
+                    if k in ua), "Khác")
+    system = next((n for k, n in (("Windows", "Windows"), ("Android", "Android"), ("iPhone", "iPhone"), ("iPad", "iPad"),
+                                  ("Mac OS", "Mac"), ("Linux", "Linux")) if k in ua), "")
+    return f"{browser}, {system}" if system else browser
+
+
+def log(action, detail="", user=None):
+    u = user or g.user
+    con().execute("INSERT INTO activity(user_id,user_name,action,detail,ip,device,at) VALUES(?,?,?,?,?,?,?)",
+                  (u["id"], u["full_name"], action, detail[:300], request.remote_addr or "", device(), db.now()))
+
+
+def seen(user):
+    """Ghi nhận có mặt; cơ sở dữ liệu chỉ ghi mỗi phút một lần cho nhẹ."""
+    key, t = (user["id"], request.remote_addr or "", device()), time.time()
+    with _online_lock:
+        for k in [k for k, v in _online.items() if v < t - ONLINE_SECONDS]:
+            del _online[k]
+        _online[key] = t
+    if user["last_seen"][:16] != db.now()[:16]:
+        con().execute("UPDATE users SET last_seen=? WHERE id=?", (db.now(), user["id"]))
+
+
+def gone(user_id, everywhere=False):
+    with _online_lock:
+        for k in list(_online):
+            if k[0] == user_id and (everywhere or k[1:] == (request.remote_addr or "", device())):
+                del _online[k]
+
+
+def online():
+    """{id tài khoản: ['IP, thiết bị', ...]} đang mở phần mềm."""
+    out, t = {}, time.time()
+    with _online_lock:
+        for (uid, ip, dev), v in _online.items():
+            if v >= t - ONLINE_SECONDS:
+                out.setdefault(uid, []).append(f"{dev}, {ip}")
+    return out
+
+
 def wants_json():
     return request.headers.get("X-Requested-With") == "fetch"
 
@@ -73,6 +124,7 @@ def gate():
         u = con().execute("SELECT * FROM users WHERE id=? AND active=1", (session["uid"],)).fetchone()
         if u and u["session_ver"] == session.get("sv"):
             g.user = flow.with_hats(con(), u)
+            seen(u)
     if request.method == "POST" and not secrets.compare_digest(
             session["csrf"].encode(), request.form.get("csrf", "").encode()):
         msg = "Phiên làm việc đã hết. Đăng nhập lại ở tab khác, tải lại trang rồi thử lại."
@@ -97,6 +149,12 @@ def gate():
 def alive():
     """Để bản .exe nhận ra máy chủ của chính nó."""
     return "dat-vat-tu", {"Content-Type": "text/plain"}
+
+
+@app.get("/co-mat")
+def presence():
+    """Trang đang mở gọi mỗi phút để quản trị thấy tài khoản đang online."""
+    return "", 204
 
 
 @app.after_request
@@ -224,7 +282,9 @@ def setup():
                 con().execute("INSERT INTO users(username,full_name,is_admin,pw_hash) VALUES(?,?,1,?)",
                               (username, name, generate_password_hash(pw)))
                 db.set_setting(con(), "base_url", f"http://{server_name()}:{PORT}")
-            sign_in(con().execute("SELECT * FROM users LIMIT 1").fetchone())
+            first = con().execute("SELECT * FROM users LIMIT 1").fetchone()
+            sign_in(first)
+            log("Tạo tài khoản quản trị", user=first)
             flash("Đã tạo tài khoản quản trị. Tiếp theo: thêm tài khoản cho các cấp duyệt.")
             return redirect(url_for("users"))
     return render_template("setup.html", errors=errors, f=f)
@@ -247,16 +307,22 @@ def login():
         elif check_password_hash(u["pw_hash"] if u else _DUMMY, request.form.get("password", "")) and u:
             _fails.pop(key, None)
             sign_in(u)
+            seen(u)
+            log("Đăng nhập", user=u)
             return redirect(safe_next(nxt))
         else:
             with _fails_lock:
                 _fails.setdefault(key, []).append(time.time())
-            error = "Tên đăng nhập hoặc mật khẩu không đúng."
+            if u:
+                log("Đăng nhập sai mật khẩu", user=u)
+            error = "ID hoặc mật khẩu không đúng."
     return render_template("login.html", error=error, next=nxt, trial=os.environ.get("VATTU_TRIAL")), 401 if error else 200
 
 
 @app.post("/dang-xuat")
 def logout():
+    log("Đăng xuất")
+    gone(g.user["id"])
     session.clear()
     return redirect(url_for("login"))
 
@@ -283,6 +349,7 @@ def password():
             con().execute("UPDATE users SET pw_hash=?, must_change=0, session_ver=session_ver+1 WHERE id=?",
                           (generate_password_hash(pw), g.user["id"]))
             sign_in(con().execute("SELECT * FROM users WHERE id=?", (g.user["id"],)).fetchone())
+            log("Đổi mật khẩu của mình")
             flash("Đã đổi mật khẩu.")
             return redirect(url_for("home"))
     return render_template("password.html", errors=errors)
@@ -387,6 +454,7 @@ def export():
     buf = io.BytesIO()
     wb.save(buf)
     buf.seek(0)
+    log("Tải danh sách phiếu về Excel", dict(TABS)[loc])
     return send_file(buf, as_attachment=True, download_name=f"dat-vat-tu-{db.now()[:10]}.xlsx")
 
 
@@ -562,6 +630,7 @@ def new():
             drop_photos(files)
         else:
             mailer.wake.set()
+            log("Gửi phiếu", f"{flow.get(con(), req_id)['code']}: {head['purpose']}")
             flash("Đã gửi phiếu. " + told(people))
         return jsonify(url=url_for("detail", req_id=req_id))
     return render_template("form.html", req=None, items=[], key=uuid.uuid4().hex, **form_lists())
@@ -589,6 +658,7 @@ def edit(req_id):
             raise
         drop_photos(unused)
         mailer.wake.set()
+        log("Sửa và gửi lại phiếu", req["code"])
         flash("Đã gửi lại phiếu. " + told(people))
         return jsonify(url=url_for("detail", req_id=req_id))
     return render_template("form.html", req=req, items=flow.get_items(con(), req_id), key="", **form_lists(),
@@ -764,6 +834,8 @@ def act(req_id):
             flash("Đã hủy phiếu.")
         else:
             abort(400)
+        log({"approve": "Duyệt phiếu", "return": "Trả phiếu về", "track": "Cập nhật đặt hàng", "cancel": "Hủy phiếu"}[action],
+            f"{req['code']} ({flow.label(req['stage'])})" + (f": {comment}" if comment else ""))
         mailer.wake.set()
     except flow.FlowError as e:
         flash(str(e), "error")
@@ -775,14 +847,23 @@ def act(req_id):
 @app.get("/quan-tri/tai-khoan")
 @admin_only
 def users():
-    rows = con().execute("SELECT * FROM users ORDER BY active DESC, role='' DESC, role, full_name").fetchall()
+    rows = con().execute("SELECT * FROM users WHERE deleted='' ORDER BY active DESC, role='' DESC, role, full_name").fetchall()
     missing = []
     for h in db.halls_in_use(con()):
         for s in range(1, flow.LAST + 1):
             if not flow.approvers(con(), s, h):
                 missing.append(f"{flow.label(s)} ({h})")
     no_mail = [u["full_name"] for u in rows if u["active"] and u["role"] in flow.APPROVER_ROLES and not u["email"]]
-    return render_template("users.html", rows=rows, missing=missing, no_mail=no_mail)
+    return render_template("users.html", rows=rows, online=online(), missing=missing, no_mail=no_mail)
+
+
+@app.get("/quan-tri/online")
+@admin_only
+def online_now():
+    """Trang Tài khoản tự làm mới cột Hoạt động từ đây."""
+    now = online()
+    return jsonify({r["id"]: dict(on=now.get(r["id"], []), last=fmt_time(r["last_seen"]))
+                    for r in con().execute("SELECT id, last_seen FROM users WHERE deleted=''")})
 
 
 def temp_password():
@@ -794,7 +875,7 @@ def temp_password():
 @app.route("/quan-tri/tai-khoan/<int:uid>", methods=["GET", "POST"])
 @admin_only
 def user_form(uid=None):
-    old = con().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
+    old = con().execute("SELECT * FROM users WHERE id=? AND deleted=''", (uid,)).fetchone() if uid else None
     if uid and not old:
         abort(404)
     errors, halls = [], list(db.halls(con()))
@@ -847,8 +928,15 @@ def user_form(uid=None):
                 errors.append(str(e))
             else:
                 if old:
+                    names = dict(username="ID", full_name="họ tên", title="chức vụ", level="level", email="mail", role="vai trò",
+                                 halls="hall", is_admin="quyền quản trị", active="quyền đăng nhập")
+                    diff = [names[c] for c in cols if u[c] != old[c]]
+                    if not u["active"]:
+                        gone(uid, True)
+                    log("Sửa tài khoản", f"{u['full_name']} ({u['username']}): " + (", ".join(diff) or "không đổi gì"))
                     flash("Đã lưu tài khoản.")
                     return redirect(url_for("users"))
+                log("Tạo tài khoản", f"{u['full_name']} ({u['username']})")
                 return render_template("temp_password.html", name=u["full_name"], username=u["username"], pw=pw)
     return render_template("user_form.html", u=u, old=old, errors=errors, halls=halls, levels=db.levels(con()),
                            picked=flow.hall_list(u), everywhere=not u["halls"] and bool(old or request.method == "POST" and not any("Chọn hall" in e for e in errors))), 422 if errors else 200
@@ -857,13 +945,87 @@ def user_form(uid=None):
 @app.post("/quan-tri/tai-khoan/<int:uid>/mat-khau")
 @admin_only
 def reset_password(uid):
-    u = con().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-    if not u or uid == g.user["id"]:
-        abort(404)
+    u = other_account(uid)
     pw = temp_password()
     con().execute("UPDATE users SET pw_hash=?, must_change=1, session_ver=session_ver+1 WHERE id=?",
                   (new_password_hash(pw), uid))
+    gone(uid, True)
+    log("Đặt lại mật khẩu", f"{u['full_name']} ({u['username']})")
     return render_template("temp_password.html", name=u["full_name"], username=u["username"], pw=pw)
+
+
+def other_account(uid):
+    """Tài khoản khác tài khoản đang dùng, để quản trị không tự khóa mình."""
+    u = con().execute("SELECT * FROM users WHERE id=? AND deleted=''", (uid,)).fetchone()
+    if not u or uid == g.user["id"]:
+        abort(404)
+    return u
+
+
+@app.post("/quan-tri/tai-khoan/<int:uid>/dang-xuat")
+@admin_only
+def sign_out_everywhere(uid):
+    u = other_account(uid)
+    con().execute("UPDATE users SET session_ver=session_ver+1 WHERE id=?", (uid,))
+    gone(uid, True)
+    log("Đăng xuất tài khoản khỏi mọi máy", f"{u['full_name']} ({u['username']})")
+    flash(f"Đã đăng xuất {u['full_name']} khỏi mọi máy.")
+    return redirect(url_for("user_form", uid=uid))
+
+
+@app.post("/quan-tri/tai-khoan/<int:uid>/xoa")
+@admin_only
+def delete_user(uid):
+    u = other_account(uid)
+    try:
+        with db.write(con()):
+            before = set(flow.stuck(con()))
+            con().execute("UPDATE delegations SET cancelled=1 WHERE from_id=? OR to_id=?", (uid, uid))
+            used = any(con().execute(f"SELECT 1 FROM {t} WHERE {w} LIMIT 1", (uid,) * w.count("?")).fetchone()
+                       for t, w in (("requests", "requester_id=?"), ("events", "user_id=?"), ("delegations", "from_id=? OR to_id=?")))
+            if used:                        # còn tên trên phiếu cũ: ẩn tài khoản, trả lại ID để cấp cho người khác
+                con().execute("UPDATE users SET active=0, deleted=?, username=?, email='', role='', is_admin=0, pw_hash='!', "
+                              "session_ver=session_ver+1 WHERE id=?", (db.now(), f"{u['username']} đã xóa {uid}", uid))
+            else:
+                con().execute("DELETE FROM users WHERE id=?", (uid,))
+            left = sorted(set(flow.stuck(con())) - before)
+            if left:
+                raise flow.FlowError(f"Chưa xóa được: phiếu {', '.join(left[:5])} đang chờ người này duyệt và không còn ai thay. "
+                                     "Thêm người duyệt khác trước.")
+    except flow.FlowError as e:
+        flash(str(e), "error")
+        return redirect(url_for("user_form", uid=uid))
+    gone(uid, True)
+    log("Xóa tài khoản", f"{u['full_name']} ({u['username']})")
+    flash(f"Đã xóa tài khoản {u['full_name']}. Các phiếu cũ vẫn giữ tên người này.")
+    return redirect(url_for("users"))
+
+
+@app.get("/quan-tri/nhat-ky")
+@admin_only
+def activity():
+    who, page = request.args.get("nguoi", 0, type=int), max(1, request.args.get("trang", 1, type=int))
+    where, args, days = "1=1", [], {}
+    if who:
+        where, args = "user_id=?", [who]
+    for k, op, tail in (("tu", ">=", ""), ("den", "<=", " 23:59:59")):
+        try:
+            days[k] = date.fromisoformat(request.args.get(k, "")).isoformat()
+            where += f" AND at{op}?"
+            args.append(days[k] + tail)
+        except ValueError:
+            days[k] = ""
+    if request.args.get("excel"):
+        rows = con().execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT 50000", args)
+        log("Tải nhật ký về Excel")
+        return send_file(excel.activity_book(rows), mimetype=XLSX, as_attachment=True,
+                         download_name=f"nhat-ky-{db.now()[:10]}.xlsx", max_age=0)
+    total = con().execute(f"SELECT COUNT(*) FROM activity WHERE {where}", args).fetchone()[0]
+    rows = con().execute(f"SELECT * FROM activity WHERE {where} ORDER BY id DESC LIMIT ? OFFSET ?",
+                         args + [PAGE, (page - 1) * PAGE]).fetchall()
+    people = con().execute("SELECT id, full_name, username, deleted FROM users ORDER BY deleted<>'', full_name").fetchall()
+    return render_template("activity.html", rows=rows, people=people, who=who, days=days, total=total, page=page,
+                           pages=(total + PAGE - 1) // PAGE)
 
 
 # ---------- Tải danh sách nhân viên ----------
@@ -881,7 +1043,7 @@ STAFF_KEYS = ("username", "full_name", "title", "level", "role", "email", "hall"
 def check_staff(rows):
     """Kiểm tra từng dòng và so với tài khoản đang có. Trả về (người mới, người thay đổi, số giữ nguyên, lỗi)."""
     halls, levels, in_use = list(db.halls(con())), db.levels(con()), db.halls_in_use(con())
-    have = {u["username"].lower(): u for u in con().execute("SELECT * FROM users")}
+    have = {u["username"].lower(): u for u in con().execute("SELECT * FROM users WHERE deleted=''")}
     new, changed, same, errors, seen = [], [], 0, [], {}
     for x in rows:
         x = {k: " ".join(str(x.get(k) or "").split()) for k in STAFF_KEYS} | {"line": int(x.get("line") or 0)}
@@ -983,6 +1145,7 @@ def staff_import():
                                      "Duyệt xong phiếu đó hoặc thêm người duyệt khác trước. Chưa có gì được lưu.")
     except flow.FlowError as e:
         return render_template("staff_import.html", errors=[str(e)]), 409
+    log("Nhập danh sách nhân viên", f"{len(created)} tài khoản mới, {len(changed)} tài khoản thay đổi")
     if not created:
         flash(f"Đã cập nhật {len(changed)} tài khoản.")
         return redirect(url_for("users"))
@@ -1056,6 +1219,7 @@ def config():
                         db.set_setting(con(), k, f[k].strip() if k == "graph_secret" else f[k])
             mailer.wake.set()
             jobs.sync_now.set()
+            log("Đổi cài đặt phần mềm")
             flash("Đã lưu cài đặt.")
             return redirect(url_for("config"))
         cfg = dict(cfg, **new_cfg, halls=f.get("halls", ""), levels=f.get("levels", ""), units=f.get("units", ""))
@@ -1131,6 +1295,7 @@ def materials_import():
         if not file or not file.filename:
             raise excel.ExcelError("Chọn file Excel.")
         n, has_qty, skipped = stock.import_excel(con(), file, bool(request.form.get("whole")))
+        log("Nhập danh mục vật tư từ Excel", f"{n} mã")
         flash(f"Đã cập nhật {n} mã" + (" và tồn kho" if has_qty else "") + "."
               + (f" Bỏ qua {skipped} dòng không đọc được số lượng." if skipped else ""))
     except excel.ExcelError as e:
@@ -1183,6 +1348,7 @@ def delegation():
                     "INSERT INTO delegations(from_id,to_id,start_day,end_day,created_by,created_at) VALUES(?,?,?,?,?,?)",
                     (src, dst, start, end, g.user["full_name"], db.now())).lastrowid
                 jobs.tell_delegate(con(), new_id)
+            log("Giao duyệt thay", f"{who[src]['full_name']} giao cho {who[dst]['full_name']}, {start} đến {end}")
             mailer.wake.set()
             flash(f"{who[dst]['full_name']} sẽ duyệt thay từ {flow.fmt_date(start)} đến hết {flow.fmt_date(end)}. "
                   + (told([who[dst]["full_name"]]) if who[dst]["email"] else "Người này chưa có mail, bạn báo trực tiếp nhé."))
@@ -1203,6 +1369,7 @@ def end_delegation(d_id):
     if not g.user["is_admin"] and d["from_id"] != g.user["id"]:
         abort(403)
     con().execute("UPDATE delegations SET cancelled=1 WHERE id=?", (d_id,))
+    log("Kết thúc duyệt thay")
     flash("Đã kết thúc duyệt thay. Phiếu mới sẽ gửi về người duyệt chính.")
     return redirect(url_for("delegation"))
 
@@ -1235,6 +1402,7 @@ def report_excel():
     start, end, hall = report_args()
     d = report.build(con(), g.user, start, end, hall, 1000)
     data = excel.report_book(d, f"Từ {flow.fmt_date(start)} đến {flow.fmt_date(end)}" + (f", {hall}" if hall else ""))
+    log("Tải báo cáo về Excel", f"{start} đến {end}")
     return send_file(data, mimetype=XLSX, as_attachment=True, download_name=f"bao-cao-{start}-{end}.xlsx", max_age=0)
 
 

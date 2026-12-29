@@ -18,6 +18,33 @@ document.querySelectorAll("form[data-once]").forEach((form) => {
 });
 window.addEventListener("pageshow", () => document.querySelectorAll("form[data-once]").forEach((f) => delete f.dataset.sent));
 
+// Báo có mặt khi trang đang mở, để quản trị thấy ai đang online.
+if (document.body.classList.contains("app")) {
+  setInterval(() => { if (!document.hidden) fetch("/co-mat", { headers: { "X-Requested-With": "fetch" } }).catch(() => {}); }, 60000);
+}
+const people = document.querySelector("[data-online-table]");
+if (people) {
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, textContent: text });
+  setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const r = await fetch("/quan-tri/online", { headers: { "X-Requested-With": "fetch" } });
+      if (!r.ok) return;
+      const all = await r.json();
+      document.querySelector("[data-online-count]").textContent = Object.values(all).filter((u) => u.on.length).length;
+      for (const td of people.querySelectorAll("[data-user]")) {
+        const u = all[td.dataset.user];
+        if (!u) continue;
+        td.replaceChildren(...(u.on.length ? [el("b", "on", "Đang online"), ...u.on.map((d) => el("div", "small soft", d))]
+          : [el("span", "soft", u.last ? "Lần cuối " + u.last : "Chưa đăng nhập")]));
+      }
+    } catch { /* mất mạng: giữ số cũ, lần sau thử lại */ }
+  }, 20000);
+}
+// Từ danh sách bấm "Xóa": mở sẵn phần xóa.
+const aim = location.hash.length > 1 && document.getElementById(location.hash.slice(1))?.querySelector("details");
+if (aim) aim.open = true;
+
 // Cài đặt: chỉ hiện các ô của cách gửi mail đang chọn.
 const mode = document.querySelector("[data-mode]");
 if (mode) {

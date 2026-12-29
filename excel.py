@@ -6,6 +6,7 @@ import zipfile
 from datetime import date, datetime
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -169,6 +170,20 @@ def password_sheet(rows):
     _widths(ws, [16, 30, 22])
     ws.freeze_panes = "A2"
     return _bytes(wb).getvalue()
+
+
+def activity_book(rows):
+    wb = Workbook(write_only=True)
+    ws = wb.create_sheet("Nhật ký")
+    ws.append(["Thời gian", "Họ và tên", "Việc đã làm", "Chi tiết", "Địa chỉ IP", "Thiết bị"])
+    for r in rows:
+        line = []
+        for v in (r["at"], r["user_name"], r["action"], r["detail"], r["ip"], r["device"]):
+            c = WriteOnlyCell(ws, re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", v))
+            c.data_type = "s"
+            line.append(c)
+        ws.append(line)
+    return _bytes(wb)
 
 
 def report_book(d, title):

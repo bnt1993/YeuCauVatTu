@@ -71,6 +71,10 @@ fieldset{border:0;margin:0;padding:0;min-width:0}
 legend{font-weight:600;font-size:14px;padding:0}
 .tag{background:var(--bad);color:#fff;font-weight:700;font-size:14px;padding:2px 10px;border-radius:3px}
 
+.on{color:var(--ok)}.on::before{content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--ok);margin-right:7px}
+.acts-links{white-space:nowrap}.acts-links a{display:inline-block;padding:4px 0;margin-right:14px}
+:target{outline:3px solid var(--wait);outline-offset:-3px}
+
 /* Danh sách phiếu */
 .tabs{display:flex;flex-wrap:wrap;gap:4px 24px}
 .tabs a{padding:10px 0;text-decoration:none}
@@ -129,6 +133,9 @@ details[open] summary::before{content:'\2212'}
 .entry input:not([type=file]):not([type=checkbox]),.entry select{min-height:40px;padding:6px 7px;font-size:14px}
 .entry .extra td{padding:0 3px 8px;border-bottom:1px solid var(--line)}
 .c-day{width:126px}.c-area{width:108px}.c-sap_code{width:106px}.c-part_no{width:90px}.c-supplier{width:98px}.c-qty{width:68px}.c-order_type{width:60px}.c-reorder{width:62px}.c-min_lot{width:58px}.c-unit{width:70px}.c-note{width:112px}.c-acts{width:84px}
+/* Laptop 1366: đủ 12 cột không phải kéo ngang */
+@media(min-width:1000px) and (max-width:1540px){.entry{min-width:1030px}.c-day{width:120px}.c-area{width:98px}.c-sap_code{width:90px}.c-part_no{width:78px}.c-supplier{width:80px}.c-qty{width:62px}.c-order_type{width:56px}.c-reorder{width:62px}.c-min_lot{width:52px}.c-unit{width:64px}.c-note{width:84px}.c-acts{width:76px}
+.entry td{padding-inline:2px}.entry input:not([type=file]):not([type=checkbox]),.entry select{padding:6px 4px;font-size:13.5px}.entry th{font-size:12.5px;padding-inline:3px}}
 .entry .acts,.entry .c-acts{position:sticky;right:-14px;background:#fff}
 .acts{white-space:nowrap}
 .icon-btn{font:inherit;font-weight:600;display:inline-grid;place-items:center;width:38px;height:40px;border:0;background:none;border-radius:4px;color:var(--ink);cursor:pointer;position:relative;overflow:hidden}

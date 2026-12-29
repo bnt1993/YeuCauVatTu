@@ -33,13 +33,15 @@
 <li>Điền ID, Họ và tên, Chức vụ, Level, Vai trò, Email, Hall rồi tải lên. Hall chọn Hall 1, Hall 2 hoặc Cả 2. Phần mềm cho xem trước, bấm lưu mới tạo tài khoản.</li>
 <li>Level là cấp bậc nhân viên (9, 12, 13, 14, 16), chỉ để tra cứu, không ảnh hưởng quyền duyệt. Đổi danh sách level trong <b>Cài đặt</b>.</li>
 <li>Tải ngay file mật khẩu tạm và phát cho từng người. ID là tên đăng nhập. Lần đầu mỗi người phải tự đổi mật khẩu.</li>
-<li>Khi có người mới hoặc đổi chức vụ, tải file lên lại. ID đã có thì chỉ cập nhật thông tin. Người nghỉ việc: mở tài khoản, bỏ tick “Được đăng nhập”.</li></ol>
+<li>Khi có người mới hoặc đổi chức vụ, tải file lên lại. ID đã có thì chỉ cập nhật thông tin. Tạm nghỉ: mở tài khoản, bỏ tick “Được đăng nhập”. Nghỉ hẳn: bấm <b>Xóa</b>, phiếu cũ vẫn giữ tên.</li>
+<li>Trang <b>Tài khoản</b> cho thấy ai đang online, bằng máy nào, và lần cuối dùng. Từ đây sửa, xóa, đặt lại mật khẩu hoặc đăng xuất một người khỏi mọi máy.</li>
+<li>Trang <b>Nhật ký</b> ghi từng lần đăng nhập, nhập sai mật khẩu, gửi phiếu, duyệt, trả về, đặt hàng và thay đổi tài khoản, lọc theo người và ngày, tải được Excel. Nhật ký giữ một năm. Nên báo trước cho nhân viên biết phần mềm có ghi nhật ký.</li></ol>
 <table><thead><tr><th style="width:32%">Vai trò</th><th>Được làm gì</th></tr></thead><tbody>
 <tr><td>Nhân viên yêu cầu</td><td>Lập phiếu, nhập phiếu từ Excel, sửa phiếu bị trả về. Chỉ thấy phiếu của mình.</td></tr>
 <tr><td>Nhân viên kho</td><td>Duyệt cấp đầu. Cũng lập phiếu và nhập Excel được; phiếu do kho lập đi thẳng tới Sup.</td></tr>
 <tr><td>Sup, Head of Hall</td><td>Duyệt phiếu của hall mình. Hai Sup hai ca cùng nhận mail, ai duyệt trước thì phiếu đi tiếp.</td></tr>
 <tr><td>Head of Maintenance</td><td>Duyệt cấp cuối cho hall phụ trách, thường là cả 2.</td></tr>
-<tr><td>Quản trị</td><td>Tài khoản, cài đặt, mail, xem và hủy mọi phiếu. Quyền này chỉ cấp trong từng tài khoản, không cấp qua file Excel.</td></tr></tbody></table>
+<tr><td>Quản trị</td><td>Tài khoản, nhật ký, cài đặt, mail (các mục này chỉ quản trị thấy), xem và hủy mọi phiếu. Quyền này chỉ cấp trong từng tài khoản, không cấp qua file Excel.</td></tr></tbody></table>
 <p>Mỗi tài khoản phụ trách Hall 1, Hall 2 hoặc cả 2, và chỉ thấy phiếu của hall đó. Khi bắt đầu dùng cho Hall 2: vào <b>Cài đặt</b>, ghi các khu vực sau <code>Hall 2:</code>. Trước đó vẫn phân quyền Hall 2 sẵn được, nhưng chưa lập phiếu cho Hall 2.</p></section>
 <section class="sheet stack"><h2>Lập phiếu</h2>
 <p>Mỗi dòng gồm: Date, Area, SAP, Description, Part No, Supplier, Qty need to order, Order type, Reorder point, Min lot size, Unit, Note. Bắt buộc: Date, Area, SAP, Description, Qty need to order, Unit.</p>

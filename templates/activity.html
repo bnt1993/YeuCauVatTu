@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Nhật ký{% endblock %}
+{% block body %}
+<div class="row between end"><h1>Nhật ký sử dụng</h1>{% if total %}<a href="{{ url_for('activity', nguoi=who or None, tu=days.tu or None, den=days.den or None, excel=1) }}">Tải nhật ký này về Excel</a>{% endif %}</div>
+<form class="sheet row end"><div class="field" style="flex:1 1 260px;max-width:420px"><label for="ng">Tài khoản</label><select id="ng" name="nguoi"><option value="">Tất cả</option>{% for p in people %}<option value="{{ p.id }}" {{ 'selected' if p.id == who }}>{{ p.full_name }} ({{ p.username if not p.deleted else 'đã xóa' }})</option>{% endfor %}</select></div>
+<div class="field"><label for="tu">Từ ngày</label><input id="tu" name="tu" type="date" value="{{ days.tu }}"></div><div class="field"><label for="den">Đến ngày</label><input id="den" name="den" type="date" value="{{ days.den }}"></div><button class="btn slim">Xem</button></form>
+{% if rows %}<section class="sheet scroll"><table style="min-width:900px"><thead><tr><th style="width:13%">Thời gian</th><th style="width:17%">Tài khoản</th><th style="width:20%">Việc đã làm</th><th>Chi tiết</th><th style="width:18%">Máy</th></tr></thead><tbody>
+{% for a in rows %}<tr><td class="nowrap">{{ a.at|gio }}</td><td><a href="{{ url_for('activity', nguoi=a.user_id) }}">{{ a.user_name }}</a></td><td class="{{ 'bad strong' if a.action in ('Đăng nhập sai mật khẩu', 'Xóa tài khoản') else 'strong' }}">{{ a.action }}</td><td>{{ a.detail }}</td><td class="soft small">{{ a.device }}<br>{{ a.ip }}</td></tr>{% endfor %}</tbody></table></section>
+{% if pages > 1 %}<div class="row"><span>{{ total }} dòng, trang {{ page }} trên {{ pages }}</span>{% if page > 1 %}<a href="{{ url_for('activity', nguoi=who or None, tu=days.tu or None, den=days.den or None, trang=page-1) }}">Mới hơn</a>{% endif %}{% if page < pages %}<a href="{{ url_for('activity', nguoi=who or None, tu=days.tu or None, den=days.den or None, trang=page+1) }}">Cũ hơn</a>{% endif %}</div>{% endif %}
+{% else %}<div class="sheet">Chưa có hoạt động nào khớp. Chọn khoảng ngày rộng hơn hoặc tài khoản khác.</div>{% endif %}
+<p class="small soft">Nhật ký giữ trong một năm.</p>
+{% endblock %}

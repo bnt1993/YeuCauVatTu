@@ -33,7 +33,9 @@ CREATE TABLE IF NOT EXISTS users(
   active INTEGER NOT NULL DEFAULT 1,
   pw_hash TEXT NOT NULL,
   must_change INTEGER NOT NULL DEFAULT 0,
-  session_ver INTEGER NOT NULL DEFAULT 1);
+  session_ver INTEGER NOT NULL DEFAULT 1,
+  last_seen TEXT NOT NULL DEFAULT '',
+  deleted TEXT NOT NULL DEFAULT '');          -- ngày xóa; tài khoản đã có phiếu thì chỉ ẩn để giữ lịch sử
 CREATE TABLE IF NOT EXISTS requests(
   id INTEGER PRIMARY KEY,
   code TEXT NOT NULL UNIQUE,
@@ -92,6 +94,17 @@ CREATE TABLE IF NOT EXISTS events(
   at TEXT NOT NULL,
   for_name TEXT NOT NULL DEFAULT '');        -- duyệt thay ai
 CREATE INDEX IF NOT EXISTS ix_ev ON events(request_id);
+CREATE TABLE IF NOT EXISTS activity(
+  id INTEGER PRIMARY KEY,
+  user_id INTEGER NOT NULL,                  -- không ràng buộc khóa ngoại: xóa tài khoản vẫn giữ nhật ký
+  user_name TEXT NOT NULL,
+  action TEXT NOT NULL,
+  detail TEXT NOT NULL DEFAULT '',
+  ip TEXT NOT NULL DEFAULT '',
+  device TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_activity_user ON activity(user_id, id);
+CREATE INDEX IF NOT EXISTS ix_activity_at ON activity(at);
 CREATE TABLE IF NOT EXISTS delegations(
   id INTEGER PRIMARY KEY,
   from_id INTEGER NOT NULL REFERENCES users(id),
@@ -145,6 +158,7 @@ def connect():
 
 
 ADDED = [("requests", "last_remind"), ("items", "state"), ("items", "po"), ("items", "eta"), ("events", "for_name")]
+ADDED += [("users", "last_seen"), ("users", "deleted")]
 LINE_ADDED = ("day", "area", "part_no", "supplier", "order_type", "reorder", "min_lot")
 ADDED += [("items", c) for c in LINE_ADDED] + [("materials", c) for c in ("part_no", "order_type", "reorder", "min_lot")]
 
@@ -256,6 +270,12 @@ def units(con):
 
 def levels(con):
     return parse_levels(settings(con)["levels"])
+
+
+def prune_activity(con, days=365):
+    """Nhật ký giữ một năm."""
+    limit = (datetime.now(VN) - timedelta(days=days)).strftime("%Y-%m-%d")
+    con.execute("DELETE FROM activity WHERE at<?", (limit,))
 
 
 def daily_backup(keep=30):
