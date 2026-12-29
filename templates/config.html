@@ -7,6 +7,15 @@
 <div class="field"><label for="bu">Địa chỉ phần mềm, dùng cho đường dẫn trong mail</label><input id="bu" name="base_url" type="text" value="{{ c.base_url }}"><span class="small soft">Mọi người phải mở được địa chỉ này. Nhờ IT giữ cố định IP của máy, hoặc dùng tên máy.</span></div>
 <div class="field"><label for="ha">Hall và khu vực</label><textarea id="ha" name="halls" rows="3">{{ c.halls }}</textarea><span class="small soft">Mỗi hall một dòng, dạng: Hall 1: KS, VK, TOOLROOM. Khi dùng cho hall 2, thêm một dòng ở đây rồi thêm Sup và Head của hall đó.</span></div>
 <div class="field"><label for="lv">Level nhân viên, cách nhau bằng dấu phẩy</label><input id="lv" name="levels" type="text" value="{{ c.levels }}"></div></section>
+<section class="sheet stack"><h2>Nhắc duyệt</h2><p class="small soft">Phiếu chờ quá số giờ này thì gửi mail nhắc, lặp lại cho tới khi được xử lý. Ghi 0 để tắt.</p>
+<div class="head-grid"><div class="field" style="grid-column:span 3"><label for="r1">Phiếu gấp, sau (giờ)</label><input id="r1" name="remind_urgent" type="number" min="0" value="{{ c.remind_urgent }}"></div>
+<div class="field" style="grid-column:span 3"><label for="r2">Phiếu thường, sau (giờ)</label><input id="r2" name="remind_normal" type="number" min="0" value="{{ c.remind_normal }}"></div>
+<div class="field" style="grid-column:span 3"><label for="r3">Chỉ gửi nhắc từ (giờ)</label><input id="r3" name="remind_from" type="number" min="0" max="23" value="{{ c.remind_from }}"></div>
+<div class="field" style="grid-column:span 3"><label for="r4">Đến trước (giờ)</label><input id="r4" name="remind_to" type="number" min="1" max="24" value="{{ c.remind_to }}"></div></div></section>
+<section class="sheet stack"><h2>Nối với app Trung tâm Vật tư</h2><p class="small soft">Tự lấy danh mục mã SAP và tồn kho mỗi 15 phút. Trên app kho, tạo một tài khoản chỉ xem (viewer), xem toàn kho, và đổi mật khẩu mặc định trước. Để trống địa chỉ nếu không nối.</p>
+<div class="field"><label for="k1">Địa chỉ app kho</label><input id="k1" name="stock_url" type="text" placeholder="http://192.168.1.20:3000" value="{{ c.stock_url }}" autocomplete="off"></div>
+<div class="field"><label for="k2">ID tài khoản chỉ xem</label><input id="k2" name="stock_user" type="text" value="{{ c.stock_user }}" autocomplete="off"></div>
+<div class="field"><label for="k3">Mật khẩu{{ ' (đã lưu, để trống nếu không đổi)' if has.stock_pass }}</label><input id="k3" name="stock_pass" type="password" autocomplete="new-password"></div></section>
 <section class="sheet stack"><h2>Gửi mail</h2>
 <div class="field"><label for="mm">Cách gửi</label><select id="mm" name="mail_mode" data-mode><option value="off" {{ 'selected' if c.mail_mode in (none, 'off', '') }}>Chưa gửi mail</option><option value="graph" {{ 'selected' if c.mail_mode == 'graph' }}>Microsoft 365 (Microsoft Graph)</option><option value="smtp" {{ 'selected' if c.mail_mode == 'smtp' }}>Máy chủ SMTP</option></select></div>
 <div class="stack" data-show="graph smtp"><div class="field"><label for="mf">Hộp thư dùng để gửi</label><input id="mf" name="mail_from" type="email" value="{{ c.mail_from }}" autocomplete="off"></div></div>

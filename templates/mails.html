@@ -4,7 +4,7 @@
 <h1>Mail thông báo</h1>
 <form class="sheet stack" method="post" action="{{ url_for('resend') }}"><input type="hidden" name="csrf" value="{{ csrf }}">
 {% if rows %}<div class="scroll"><table style="min-width:760px"><thead><tr><th style="width:44px"></th><th>Lúc</th><th>Người nhận</th><th>Tiêu đề</th><th>Tình trạng</th></tr></thead><tbody>
-{% for m in rows %}<tr><td>{% if m.status != 'sent' %}<input type="checkbox" name="id" value="{{ m.id }}" aria-label="Chọn mail gửi {{ m.to_name }}">{% endif %}</td><td>{{ m.created_at|gio }}</td><td>{{ m.to_name }}<br><span class="small soft">{{ m.to_addr }}</span></td><td><a href="{{ url_for('detail', req_id=m.request_id) }}">{{ m.subject }}</a></td>
+{% for m in rows %}<tr><td>{% if m.status != 'sent' %}<input type="checkbox" name="id" value="{{ m.id }}" aria-label="Chọn mail gửi {{ m.to_name }}">{% endif %}</td><td>{{ m.created_at|gio }}</td><td>{{ m.to_name }}<br><span class="small soft">{{ m.to_addr }}</span></td><td>{% if m.request_id %}<a href="{{ url_for('detail', req_id=m.request_id) }}">{{ m.subject }}</a>{% else %}{{ m.subject }}{% endif %}</td>
 <td>{% if m.status == 'sent' %}Đã gửi {{ m.sent_at|gio }}{% elif m.status == 'held' %}Chưa gửi, lúc đó chưa bật gửi mail{% elif m.status == 'pending' %}{% if m.error %}Thử lại lúc {{ m.next_try|gio }}{% else %}Đang gửi{% endif %}{% else %}<span class="bad strong">Gửi lỗi</span>{% endif %}{% if m.error %}<br><span class="small bad">{{ m.error }}</span>{% endif %}</td></tr>{% endfor %}
 </tbody></table></div><div><button class="btn">Gửi lại mail đã chọn</button></div>{% else %}<p>Chưa có mail nào.</p>{% endif %}</form>
 {% endblock %}

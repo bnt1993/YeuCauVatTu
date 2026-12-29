@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}Báo cáo{% endblock %}
+{% block body %}
+<div class="row between end"><h1>Báo cáo</h1><a href="{{ url_for('report_excel', tu=start, den=end, hall=hall or None) }}">Tải báo cáo về Excel</a></div>
+<form class="sheet row end"><div class="field"><label for="tu">Phiếu tạo từ ngày</label><input id="tu" name="tu" type="date" value="{{ start }}"></div><div class="field"><label for="den">Đến ngày</label><input id="den" name="den" type="date" value="{{ end }}"></div>
+{% if halls|length > 1 %}<div class="field"><label for="ha">Hall</label><select id="ha" name="hall"><option value="">Tất cả</option>{% for h in halls %}<option {{ 'selected' if h == hall }}>{{ h }}</option>{% endfor %}</select></div>{% endif %}<button class="btn slim">Xem</button></form>
+{% if not d.status.total %}<div class="sheet">Không có phiếu nào trong khoảng ngày này. Chọn khoảng rộng hơn.</div>{% else %}
+<p>{{ d.status.total }} phiếu: {{ d.status.open }} đang duyệt, {{ d.status.done }} đã duyệt xong, {{ d.status.cancelled }} đã hủy.</p>
+<section class="sheet stack"><div><h2>Phiếu chờ bao lâu ở từng cấp</h2><p class="small soft">Từ lúc phiếu tới cấp đó đến lúc được duyệt hoặc trả về, tính cả giờ nghỉ.</p></div>
+{% set top = d.stages|map(attribute='avg')|select('number')|max|default(0) or 1 %}
+<div class="scroll"><table style="min-width:620px"><thead><tr><th style="width:24%">Cấp duyệt</th><th>Chờ trung bình</th><th class="num" style="width:16%">Lâu nhất</th><th class="num" style="width:14%">Lượt xử lý</th><th class="num" style="width:12%">Trả về</th></tr></thead><tbody>
+{% for s in d.stages %}<tr><td class="strong">{{ s.name }}</td><td>{{ s.avg|thoiluong }}{% if s.avg is not none %}<div class="bar" aria-hidden="true"><i style="width:{{ (100 * s.avg / top)|round(1) }}%"></i></div>{% endif %}</td><td class="num">{{ s.max|thoiluong }}</td><td class="num">{{ s.n }}</td><td class="num">{{ s.returned }}</td></tr>{% endfor %}</tbody></table></div></section>
+<section class="sheet stack"><div><h2>Vật tư được đặt nhiều nhất</h2><p class="small soft">Chỉ tính phiếu đã duyệt xong, xếp theo số phiếu.</p></div>{% if d.materials %}
+<div class="scroll"><table style="min-width:620px"><thead><tr><th style="width:16%">Mã SAP</th><th>Tên vật tư</th><th style="width:26%">Số phiếu</th><th class="num" style="width:18%">Tổng số lượng</th></tr></thead><tbody>
+{% for m in d.materials %}<tr><td class="code">{{ m.code }}</td><td>{{ m.name }}</td><td>{{ m.n }}<div class="bar" aria-hidden="true"><i style="width:{{ (100 * m.n / d.materials[0].n)|round(1) }}%"></i></div></td><td class="num">{{ m.qty|so }} {{ m.unit }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p>Chưa có phiếu nào duyệt xong trong khoảng này.</p>{% endif %}</section>
+<div class="cols even"><section class="sheet stack"><h2>Máy dùng nhiều vật tư</h2>{% if d.machines %}<table><thead><tr><th style="width:34%">Mã máy</th><th>Số phiếu</th><th class="num" style="width:24%">Dòng vật tư</th></tr></thead><tbody>
+{% for m in d.machines %}<tr><td><b>{{ m.name }}</b><br><span class="small soft">{{ m.area }}</span></td><td>{{ m.n }}<div class="bar" aria-hidden="true"><i style="width:{{ (100 * m.n / d.machines[0].n)|round(1) }}%"></i></div></td><td class="num">{{ m.lines }}</td></tr>{% endfor %}</tbody></table>{% else %}<p>Chưa có phiếu duyệt xong nào ghi mã máy.</p>{% endif %}</section>
+<section class="sheet stack"><h2>Khu vực</h2><table><thead><tr><th style="width:40%">Khu vực</th><th>Số phiếu</th><th class="num" style="width:20%">Gấp</th></tr></thead><tbody>
+{% for m in d.areas %}<tr><td><b>{{ m.name }}</b><br><span class="small soft">{{ m.hall }}</span></td><td>{{ m.n }}<div class="bar" aria-hidden="true"><i style="width:{{ (100 * m.n / d.areas[0].n)|round(1) }}%"></i></div></td><td class="num">{{ m.urgent }}</td></tr>{% endfor %}</tbody></table>
+<h2>Theo tháng</h2><table><thead><tr><th style="width:40%">Tháng</th><th>Số phiếu</th></tr></thead><tbody>{% set mt = d.months|map(attribute='n')|max %}{% for m in d.months %}<tr><td>{{ m.name[5:] }}/{{ m.name[:4] }}</td><td>{{ m.n }}<div class="bar" aria-hidden="true"><i style="width:{{ (100 * m.n / mt)|round(1) }}%"></i></div></td></tr>{% endfor %}</tbody></table></section></div>{% endif %}
+{% endblock %}

@@ -7,6 +7,10 @@ Nhân viên yêu cầu → Nhân viên kho → Sup → Head of Hall → Head of 
 - Mỗi lần duyệt, cấp tiếp theo nhận mail có đường dẫn mở thẳng phiếu. Trả về thì phiếu quay lại cấp ngay trước.
 - Lập phiếu bằng tay hoặc nhập từ file Excel mẫu, có mã máy và ảnh cho từng vật tư.
 - Tạo tài khoản hàng loạt từ file Excel: ID, Họ và tên, Chức vụ, Level, Vai trò, Email.
+- Người duyệt thay khi vắng mặt, nhắc duyệt tự động.
+- Theo dõi sau khi duyệt: đã đặt hàng (PR/PO), hàng về, đã giao.
+- Danh mục mã SAP, tồn kho từ file LX02 hoặc nối app Trung tâm Vật tư, cảnh báo đặt trùng.
+- Báo cáo theo vật tư, máy, khu vực và thời gian chờ ở từng cấp.
 - Phân quyền theo hall. Bắt đầu với Hall 1, gồm các khu vực KS, VK, TOOLROOM.
 
 ## Cài trên Windows
@@ -28,6 +32,9 @@ Thư mục `data` chứa phiếu, ảnh, tài khoản và mật khẩu gửi mai
 | --- | --- |
 | `app.py` | Các trang web và phân quyền |
 | `flow.py` | Quy trình duyệt và nội dung mail |
+| `jobs.py` | Việc chạy nền: nhắc duyệt, duyệt thay, đồng bộ tồn kho |
+| `stock.py` | Danh mục mã SAP, tồn kho, nối app Trung tâm Vật tư |
+| `report.py` | Số liệu báo cáo |
 | `mailer.py` | Gửi mail qua Microsoft Graph hoặc SMTP |
 | `excel.py` | File mẫu và đọc file Excel |
 | `db.py` | Cơ sở dữ liệu SQLite và sao lưu |

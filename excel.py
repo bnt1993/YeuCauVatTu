@@ -170,15 +170,48 @@ def password_sheet(rows):
     return _bytes(wb).getvalue()
 
 
+def report_book(d, title):
+    wb = Workbook()
+    wb.remove(wb.active)
+
+    def sheet(name, cols, rows, widths):
+        ws = wb.create_sheet(name)
+        ws["A1"] = f"{name}. {title}"
+        ws["A1"].font = Font(name=FONT, bold=True, color=INK)
+        _header(ws, 3, cols)
+        for r, row in enumerate(rows, 4):
+            for i, v in enumerate(row, 1):
+                c = ws.cell(r, i, v)
+                c.font, c.border = Font(name=FONT), LINE
+                if isinstance(v, str):
+                    c.data_type = "s"
+                elif isinstance(v, float):
+                    c.number_format = "0.##" if v % 1 else "0"
+        _widths(ws, widths)
+        ws.freeze_panes = "A4"
+
+    sheet("Vật tư", ["Mã SAP", "Tên vật tư", "Số phiếu", "Tổng số lượng", "Đơn vị"],
+          [[m["code"], m["name"], m["n"], m["qty"], m["unit"]] for m in d["materials"]], [18, 44, 12, 16, 10])
+    sheet("Máy", ["Mã máy", "Khu vực", "Số phiếu", "Số dòng vật tư"],
+          [[m["name"], m["area"], m["n"], m["lines"]] for m in d["machines"]], [20, 16, 12, 16])
+    sheet("Khu vực", ["Hall", "Khu vực", "Số phiếu", "Trong đó gấp"],
+          [[m["hall"], m["name"], m["n"], m["urgent"]] for m in d["areas"]], [14, 18, 12, 14])
+    sheet("Thời gian duyệt", ["Cấp duyệt", "Số lượt xử lý", "Chờ trung bình (giờ)", "Lâu nhất (giờ)", "Số lần trả về"],
+          [[m["name"], m["n"], None if m["avg"] is None else round(m["avg"], 2),
+            None if m["max"] is None else round(m["max"], 2), m["returned"]] for m in d["stages"]], [26, 16, 22, 18, 16])
+    sheet("Theo tháng", ["Tháng", "Số phiếu"], [[m["name"], m["n"]] for m in d["months"]], [14, 12])
+    return _bytes(wb)
+
+
 # ---------- Đọc file ----------
 
-def _open(file):
-    data = file.read(10 * 1024 * 1024 + 1)
-    if len(data) > 10 * 1024 * 1024:
-        raise ExcelError("File quá 10 MB. Xóa bớt ảnh hoặc sheet thừa trong file.")
+def open_book(file, mb=10, raw_mb=150):
+    data = file.read(mb * 1024 * 1024 + 1)
+    if len(data) > mb * 1024 * 1024:
+        raise ExcelError(f"File quá {mb} MB. Xóa bớt ảnh hoặc sheet thừa trong file.")
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:
-            if sum(i.file_size for i in z.infolist()) > 150 * 1024 * 1024:
+            if sum(i.file_size for i in z.infolist()) > raw_mb * 1024 * 1024:
                 raise ExcelError("File quá lớn để đọc.")
         return load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     except ExcelError:
@@ -224,13 +257,13 @@ def day_iso(c):
         return ""
 
 
-def _find(wb, need, aliases):
+def find_table(wb, need, aliases, most=MAX_ROWS):
     """Tìm sheet và dòng tiêu đề có đủ các cột cần thiết. Trả về (các dòng, số dòng tiêu đề, vị trí cột)."""
     for ws in wb.worksheets:
         if norm(ws.title) == "huongdan":
             continue
         ws.reset_dimensions()
-        rows = list(ws.iter_rows(max_row=MAX_ROWS + 20, max_col=30))
+        rows = list(ws.iter_rows(max_row=most + 20, max_col=30))
         for n, row in enumerate(rows[:20]):
             cols = {}
             for i, c in enumerate(row):
@@ -253,8 +286,8 @@ HEAD_ALIASES = {"khuvuc": "area", "area": "area", "mamay": "machine", "dungdelam
 
 def read_request(file):
     """Đọc phiếu theo mẫu. Trả về (thông tin chung, các dòng vật tư, lưu ý)."""
-    wb = _open(file)
-    rows, h, cols = _find(wb, {"sap", "qty"}, ITEM_ALIASES)
+    wb = open_book(file)
+    rows, h, cols = find_table(wb, {"sap", "qty"}, ITEM_ALIASES)
     if rows is None:
         raise ExcelError("File không đúng mẫu: không thấy cột Mã SAP và Số lượng. Tải file mẫu rồi chép dữ liệu sang.")
     head, notes = {}, []
@@ -299,8 +332,8 @@ def role_of(text):
 
 def read_staff(file):
     """Đọc danh sách nhân viên. Trả về các dòng dạng chữ, kèm số dòng trong file để báo lỗi."""
-    wb = _open(file)
-    rows, h, cols = _find(wb, {"username", "full_name", "role"}, STAFF_ALIASES)
+    wb = open_book(file)
+    rows, h, cols = find_table(wb, {"username", "full_name", "role"}, STAFF_ALIASES)
     if rows is None:
         raise ExcelError("File không đúng mẫu: cần có cột ID, Họ và tên, Vai trò. Tải file mẫu rồi chép dữ liệu sang.")
     out = []

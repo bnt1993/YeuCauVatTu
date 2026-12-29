@@ -59,13 +59,27 @@ if (form) {
     return line;
   }
 
+  const info = (line) => line.querySelector("[data-info]");
+  function setUnknown(line, on) {
+    const box = line.querySelector("[data-new]");
+    box.hidden = !on;
+    if (!on) box.querySelector("input").checked = false;
+  }
+
   async function lookup(line) {
     const code = cell(line, "sap").value.trim();
+    info(line).replaceChildren();
+    setUnknown(line, false);
     if (!code) return;
     try {
-      const r = await fetch("/api/vat-tu?ma=" + encodeURIComponent(code), { headers: { "X-Requested-With": "fetch" } });
+      const r = await fetch(`/api/vat-tu?ma=${encodeURIComponent(code)}&tru=${form.dataset.id}`, { headers: { "X-Requested-With": "fetch" } });
       const m = await r.json();
       if (!r.ok || cell(line, "sap").value.trim() !== code) return;
+      setUnknown(line, m.unknown);
+      const notes = [];
+      if (m.stock) notes.push(Object.assign(document.createElement("div"), { className: "strong", textContent: m.stock }));
+      for (const d of m.dup) notes.push(Object.assign(document.createElement("div"), { className: "dup", textContent: "Đang đặt ở " + d }));
+      info(line).replaceChildren(...notes);
       if (m.name && !cell(line, "name").value.trim()) cell(line, "name").value = m.name;
       if (m.unit && !cell(line, "unit").value.trim()) cell(line, "unit").value = m.unit;
     } catch { /* mất mạng: người dùng tự gõ tên */ }
@@ -143,6 +157,63 @@ if (form) {
     }
   });
 
+  // Gợi ý mã khi gõ mã SAP hoặc tên vật tư.
+  let timer;
+  let asked = 0;
+  const closeSuggest = () => { asked++; clearTimeout(timer); form.querySelectorAll(".suggest").forEach((b) => b.remove()); };
+  function choose(line, m) {
+    closeSuggest();
+    cell(line, "sap").value = m.code;
+    cell(line, "name").value = m.name;
+    cell(line, "unit").value = m.unit;
+    dirty = true;
+    lookup(line);
+    cell(line, "qty").focus();
+  }
+  form.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-suggest]")) return;
+    closeSuggest();
+    const input = e.target;
+    const q = input.value.trim();
+    if (q.length < 2) return;
+    const turn = asked;
+    timer = setTimeout(async () => {
+      try {
+        const r = await fetch("/api/tim-vat-tu?q=" + encodeURIComponent(q), { headers: { "X-Requested-With": "fetch" } });
+        const list = await r.json();
+        if (!r.ok || turn !== asked || !list.length || document.activeElement !== input) return;
+        const line = input.closest("[data-line]");
+        const box = Object.assign(document.createElement("div"), { className: "suggest" });
+        for (const m of list) {
+          const b = Object.assign(document.createElement("button"), { type: "button", tabIndex: -1 });
+          b.append(Object.assign(document.createElement("b"), { textContent: m.code }),
+            Object.assign(document.createElement("span"), { textContent: m.stock }),
+            Object.assign(document.createElement("span"), { className: "nm", textContent: m.name }));
+          b.addEventListener("pointerdown", (ev) => ev.preventDefault());
+          b.addEventListener("click", () => choose(line, m));
+          box.append(b);
+        }
+        input.parentElement.append(box);
+      } catch { /* mất mạng: vẫn gõ tay được */ }
+    }, 200);
+  });
+  form.addEventListener("focusout", (e) => { if (e.target.matches("[data-suggest]")) closeSuggest(); });
+  form.addEventListener("keydown", (e) => {
+    const box = e.target.matches("[data-suggest]") && e.target.parentElement.querySelector(".suggest");
+    if (!box) return;
+    const all = [...box.children];
+    const at = all.findIndex((b) => b.classList.contains("on"));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = (at + (e.key === "ArrowDown" ? 1 : at < 0 ? 0 : -1) + all.length) % all.length;
+      all.forEach((b, i) => b.classList.toggle("on", i === next));
+      all[next].scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter" && at >= 0) {
+      e.preventDefault();
+      all[at].click();
+    } else if (e.key === "Escape") closeSuggest();
+  });
+
   // Dán nhiều ô từ Excel: mã, tên, số lượng, đơn vị, ghi chú.
   form.addEventListener("paste", (e) => {
     if (!e.target.matches("[data-sap]")) return;
@@ -184,7 +255,7 @@ if (form) {
       for (const it of j.items) {
         const line = addLine();
         for (const n of ["sap", "name", "qty", "unit", "note"]) cell(line, n).value = it[n];
-        if (it.sap && !(it.name && it.unit)) lookup(line);
+        if (it.sap) lookup(line);
       }
       dirty = true;
       imported.textContent = [`Đã nhập ${j.items.length} dòng từ ${file.name}. Kiểm tra lại rồi bấm gửi.`, ...j.notes].join(" ");
@@ -199,6 +270,8 @@ if (form) {
   form.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && e.target.matches("input:not([type=file])")) e.preventDefault();
   });
+
+  for (const l of lines.children) if (cell(l, "sap").value) lookup(l);
 
   const hall = form.elements.place;
   const who = form.querySelector("[data-who]");
@@ -222,6 +295,7 @@ if (form) {
       const j = await r.json();
       if (r.ok) { dirty = false; location.assign(j.url); return; }
       showErrors(j.errors);
+      for (const l of lines.children) if ((j.unknown || []).includes(keyOf(l))) l.querySelector("[data-new]").hidden = false;
     } catch {
       showErrors(["Không kết nối được tới máy chủ. Phiếu chưa chắc đã gửi, kiểm tra mạng rồi bấm gửi lại. Bấm lại không tạo phiếu trùng."]);
     }

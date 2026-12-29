@@ -22,7 +22,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 import db
 import excel
 import flow
+import jobs
 import mailer
+import report
+import stock
 
 PORT = int(os.environ.get("VATTU_PORT", "8080"))
 PAGE = 50
@@ -69,7 +72,7 @@ def gate():
     if session.get("uid"):
         u = con().execute("SELECT * FROM users WHERE id=? AND active=1", (session["uid"],)).fetchone()
         if u and u["session_ver"] == session.get("sv"):
-            g.user = u
+            g.user = flow.with_hats(con(), u)
     if request.method == "POST" and not secrets.compare_digest(
             session["csrf"].encode(), request.form.get("csrf", "").encode()):
         msg = "Phiên làm việc đã hết. Đăng nhập lại ở tab khác, tải lại trang rồi thử lại."
@@ -112,12 +115,15 @@ def admin_only(f):
 
 @app.context_processor
 def common():
-    out = dict(flow=flow, user=g.get("user"), csrf=session.get("csrf", ""), waiting=0, mail_warning="")
+    out = dict(flow=flow, user=g.get("user"), csrf=session.get("csrf", ""), waiting=0, to_order=0, mail_warning="")
     u = g.get("user")
     if not u:
         return out
     sql, args = flow.mine_sql(u)
     out["waiting"] = con().execute(f"SELECT COUNT(*) FROM requests r WHERE {sql}", args).fetchone()[0]
+    if u["role"] == "warehouse":
+        out["to_order"] = con().execute(
+            f"SELECT COUNT(*) FROM requests r WHERE r.status='done' AND {flow.TO_ORDER}").fetchone()[0]
     if u["is_admin"]:
         cfg = db.settings(con())
         bad = con().execute("SELECT COUNT(*) FROM mails WHERE status='failed'").fetchone()[0]
@@ -131,6 +137,8 @@ def common():
 app.add_template_filter(flow.fmt_date, "ngay")
 app.add_template_filter(flow.fmt_qty, "sl")
 app.add_template_filter(flow.qty_input, "sl_nhap")
+app.add_template_filter(stock.number, "so")
+app.add_template_filter(report.duration, "thoiluong")
 
 
 @app.template_filter("gio")
@@ -288,8 +296,10 @@ def list_query(loc, q):
         where, args = flow.mine_sql(g.user)
     elif loc == "dang-duyet":
         where += " AND r.status='open'"
+    elif loc == "dang-mua":
+        where += f" AND r.status='done' AND {flow.NOT_FINISHED}"
     elif loc == "xong":
-        where += " AND r.status='done'"
+        where += f" AND r.status='done' AND NOT {flow.NOT_FINISHED}"
     if q:
         like = "%" + re.sub(r"([\\%_])", r"\\\1", q) + "%"
         where += (" AND (r.code LIKE ? ESCAPE '\\' OR r.purpose LIKE ? ESCAPE '\\' OR r.machine LIKE ? ESCAPE '\\' "
@@ -299,7 +309,8 @@ def list_query(loc, q):
     return where, args
 
 
-TABS = [("cho-toi", "Chờ tôi"), ("dang-duyet", "Đang duyệt"), ("xong", "Đã duyệt xong"), ("tat-ca", "Tất cả")]
+TABS = [("cho-toi", "Chờ tôi"), ("dang-duyet", "Đang duyệt"), ("dang-mua", "Đang đặt hàng"), ("xong", "Đã giao đủ"),
+        ("tat-ca", "Tất cả")]
 
 
 @app.get("/phieu")
@@ -316,6 +327,7 @@ def listing():
         f"""SELECT r.*, u.full_name AS requester_name,
             (SELECT COUNT(*) FROM items WHERE request_id=r.id) AS n_items,
             (SELECT sap_code || ' ' || name FROM items WHERE request_id=r.id ORDER BY pos LIMIT 1) AS first_item,
+            (SELECT group_concat(state,'|') FROM items WHERE request_id=r.id) AS states,
             (SELECT action FROM events WHERE request_id=r.id ORDER BY id DESC LIMIT 1) AS last_action,
             (SELECT comment FROM events WHERE request_id=r.id ORDER BY id DESC LIMIT 1) AS last_comment,
             (SELECT from_stage FROM events WHERE request_id=r.id ORDER BY id DESC LIMIT 1) AS last_from
@@ -329,7 +341,7 @@ def listing():
 def export():
     from openpyxl import Workbook
     from openpyxl.styles import Font
-    loc = request.args.get("loc", "xong")
+    loc = request.args.get("loc", "tat-ca")
     if loc not in dict(TABS):
         abort(404)
     where, args = list_query(loc, request.args.get("q", "").strip()[:100])
@@ -337,23 +349,25 @@ def export():
     ws = wb.active
     ws.title = "Vật tư"
     ws.append(["Số phiếu", "Hall", "Khu vực", "Mã máy", "Mã SAP", "Tên vật tư", "Số lượng", "Đơn vị", "Ghi chú", "Mục đích",
-               "Cần trước", "Gấp", "Người yêu cầu", "Ngày tạo", "Trạng thái"])
+               "Cần trước", "Gấp", "Người yêu cầu", "Ngày tạo", "Trạng thái", "Đặt hàng", "PR/PO", "Dự kiến về"])
     for c in ws[1]:
         c.font = Font(bold=True)
     for r in con().execute(
-            f"""SELECT r.*, i.sap_code, i.name, i.qty, i.unit, i.note, u.full_name AS requester_name
+            f"""SELECT r.*, i.sap_code, i.name, i.qty, i.unit, i.note, i.state, i.po, i.eta, u.full_name AS requester_name
                 FROM requests r JOIN items i ON i.request_id=r.id JOIN users u ON u.id=r.requester_id
                 WHERE {where} ORDER BY r.id, i.pos""", args):
         state = {"done": "Đã duyệt xong", "cancelled": "Đã hủy"}.get(r["status"], f"Chờ {flow.label(r['stage'])}")
         ws.append([r["code"], r["hall"], r["area"], r["machine"], r["sap_code"], r["name"], float(r["qty"]), r["unit"], r["note"],
                    r["purpose"], date.fromisoformat(r["needed_by"]), "Gấp" if r["urgent"] else "",
-                   r["requester_name"], date.fromisoformat(r["created_at"][:10]), state])
+                   r["requester_name"], date.fromisoformat(r["created_at"][:10]), state,
+                   flow.TRACK[r["state"]] if r["status"] == "done" else "", r["po"],
+                   date.fromisoformat(r["eta"]) if r["eta"] else ""])
         for c in ws[ws.max_row]:
             if isinstance(c.value, str):
                 c.data_type = "s"           # chữ người dùng gõ không bao giờ thành công thức
             elif isinstance(c.value, date):
                 c.number_format = "DD/MM/YYYY"
-    for i, w in enumerate([15, 10, 12, 12, 16, 36, 10, 9, 28, 40, 12, 7, 22, 12, 26], 1):
+    for i, w in enumerate([15, 10, 12, 12, 16, 36, 10, 9, 28, 40, 12, 7, 22, 12, 26, 16, 18, 13], 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
@@ -419,9 +433,10 @@ def new_password_hash(pw):
     return generate_password_hash(pw, method="pbkdf2:sha256:2000")
 
 
-def read_form(old_needed_by=""):
-    """Đọc và kiểm tra phiếu. Trả về (thông tin chung, các dòng, lỗi)."""
+def read_form(old_needed_by="", old_codes=()):
+    """Đọc và kiểm tra phiếu. Trả về (thông tin chung, các dòng, lỗi). g.unknown: các dòng có mã ngoài danh mục."""
     f, errors, items = request.form, [], []
+    g.unknown, catalog = [], stock.has_catalog(con())
     head = {"purpose": clean(f, "purpose", 200), "needed_by": f.get("needed_by", ""),
             "machine": clean(f, "machine", 60), "urgent": 1 if f.get("urgent") else 0}
     head["hall"], head["area"] = places().get(f.get("place", ""), ("", ""))
@@ -451,6 +466,9 @@ def read_form(old_needed_by=""):
                                            else "thiếu mã SAP") + ".")
         elif x["sap_code"] in seen:
             errors.append(f"Dòng {n}: mã {x['sap_code']} đã có ở dòng {seen[x['sap_code']]}. Gộp số lượng vào một dòng.")
+        elif catalog and x["sap_code"] not in old_codes and not f.get(f"new_{key}") and not stock.known(con(), x["sap_code"]):
+            g.unknown.append(key)
+            errors.append(f"Dòng {n}: mã {x['sap_code']} không có trong danh mục. Kiểm tra lại, hoặc tick “Vẫn đặt mã này”.")
         seen.setdefault(x["sap_code"], n)
         if not x["name"]:
             errors.append(f"Dòng {n}: thiếu tên vật tư.")
@@ -499,7 +517,7 @@ def new():
             abort(400)
         head, items, errors = read_form()
         if errors:
-            return jsonify(errors=errors), 422
+            return jsonify(errors=errors, unknown=g.unknown), 422
         files = [n for x in items for n in x["new_photos"]]
         try:
             req_id, people = flow.create(con(), g.user, head, items, key)
@@ -527,9 +545,9 @@ def edit(req_id):
     if not flow.can_edit(g.user, req):
         abort(403)
     if request.method == "POST":
-        head, items, errors = read_form(req["needed_by"])
+        head, items, errors = read_form(req["needed_by"], {i["sap_code"] for i in flow.get_items(con(), req_id)})
         if errors:
-            return jsonify(errors=errors), 422
+            return jsonify(errors=errors, unknown=g.unknown), 422
         files = [n for x in items for n in x["new_photos"]]
         try:
             people, unused = flow.resubmit(con(), g.user, req_id, request.form.get("version", 0, type=int), head, items)
@@ -556,7 +574,7 @@ def known_machines():
 
 def first_approvers():
     s = flow.first_stage(g.user)
-    return {h: ", ".join(p["full_name"] for p in flow.approvers(con(), s, h)) for h in db.halls(con())}
+    return {h: flow.names(flow.receivers(con(), s, h)) for h in db.halls(con())}
 
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -595,10 +613,26 @@ def read_excel():
 
 @app.get("/api/vat-tu")
 def material():
-    """Tên và đơn vị gần nhất đã dùng với mã SAP này."""
-    code = re.sub(r"\s", "", request.args.get("ma", "")).upper()
-    r = con().execute("SELECT name, unit FROM items WHERE sap_code=? ORDER BY id DESC LIMIT 1", (code,)).fetchone()
-    return jsonify(dict(r) if r else {})
+    """Thông tin một mã: tên, đơn vị, tồn kho, phiếu khác đang đặt cùng mã."""
+    code = stock.clean_code(request.args.get("ma", ""))
+    m = stock.get(con(), code)
+    r = m or con().execute("SELECT name, unit FROM items WHERE sap_code=? ORDER BY id DESC LIMIT 1", (code,)).fetchone()
+    out = dict(name=r["name"], unit=r["unit"]) if r else {}
+    out["unknown"] = bool(code) and m is None and stock.has_catalog(con())
+    if m and m["stock"] is not None:
+        out["stock"] = f"Tồn {stock.number(m['stock'])} {m['unit']}" + (f" tại {m['bins']}" if m["bins"] else "")
+    out["dup"] = [stock.dup_text(d) for d in stock.duplicates(con(), code, request.args.get("tru", 0, type=int))]
+    return jsonify(out)
+
+
+@app.get("/api/tim-vat-tu")
+def material_search():
+    q = request.args.get("q", "").strip()[:60]
+    if len(q) < 2:
+        return jsonify([])
+    return jsonify([dict(code=m["code"], name=m["name"], unit=m["unit"],
+                         stock="" if m["stock"] is None else f"Tồn {stock.number(m['stock'])} {m['unit']}")
+                    for m in stock.search(con(), q)])
 
 
 # ---------- Xem và duyệt ----------
@@ -612,32 +646,39 @@ def detail(req_id):
         abort(403)
     events = con().execute("SELECT * FROM events WHERE request_id=? ORDER BY id", (req_id,)).fetchall()
     chain = []
-    last = events[-1]
+    last = next(e for e in reversed(events) if e["action"] != "track")
     for s in range(flow.LAST + 1):
         done = next((e for e in reversed(events) if e["from_stage"] == s and e["action"] in ("submit", "approve")), None)
         cell = {"label": flow.label(s), "state": "todo", "name": "", "at": ""}
         if s and s < req["first_stage"] <= req["stage"]:
             cell.update(state="skip", name=req["requester_name"])
         elif s < req["stage"] or req["status"] == "done":
-            cell.update(state="sent" if s == 0 else "ok", name=done["user_name"], at=done["at"])
+            cell.update(state="sent" if s == 0 else "ok", at=done["at"],
+                        name=done["user_name"] + (f" (thay {done['for_name']})" if done["for_name"] else ""))
         elif s == req["stage"] and req["status"] == "open":
-            names = [req["requester_name"]] if s == 0 else [p["full_name"] for p in flow.approvers(con(), s, req["hall"])]
-            cell.update(state="now", name=", ".join(names), at=req["stage_since"])
+            names = req["requester_name"] if s == 0 else flow.names(flow.receivers(con(), s, req["hall"]))
+            cell.update(state="now", name=names, at=req["stage_since"])
         elif s and s < req["first_stage"]:
             cell.update(state="skip")
         elif last["action"] == "return" and last["from_stage"] == s:
             cell.update(state="back", name=last["user_name"], at=last["at"])
         elif s > 0:
-            cell["name"] = ", ".join(p["full_name"] for p in flow.approvers(con(), s, req["hall"]))
+            cell["name"] = flow.names(flow.receivers(con(), s, req["hall"]))
         chain.append(cell)
     items = flow.get_items(con(), req_id)
+    catalog = stock.has_catalog(con())
     for i in items:
-        i["is_new"] = not con().execute("SELECT 1 FROM items WHERE sap_code=? AND request_id<?",
+        i["stock"] = stock.get(con(), i["sap_code"])
+        i["dup"] = [dict(d, text=stock.dup_text(d), link=flow.can_view(g.user, d))
+                    for d in stock.duplicates(con(), i["sap_code"], req_id)] if req["status"] == "open" else []
+        i["unknown"] = catalog and i["stock"] is None
+        i["is_new"] = not catalog and not con().execute("SELECT 1 FROM items WHERE sap_code=? AND request_id<?",
                                         (i["sap_code"], req_id)).fetchone()
     mails = con().execute("SELECT * FROM mails WHERE request_id=? ORDER BY id DESC", (req_id,)).fetchall()
     return render_template("detail.html", req=req, items=items, chain=chain, events=events[::-1], mails=mails,
                            can_act=flow.can_act(g.user, req), can_edit=flow.can_edit(g.user, req),
-                           can_cancel=flow.can_cancel(g.user, req), last=last)
+                           can_cancel=flow.can_cancel(g.user, req), last=last,
+                           can_track=flow.can_track(g.user, req), track=flow.track_label([i["state"] for i in items]))
 
 
 @app.get("/anh/<int:photo_id>")
@@ -668,6 +709,13 @@ def act(req_id):
         elif action == "return":
             people = flow.send_back(con(), g.user, req_id, version, comment)
             flash(f"Đã trả về {flow.label(flow.back_stage(req))}. " + told(people))
+        elif action == "track":
+            eta = f.get("eta", "")
+            if eta and not re.fullmatch(r"\d{4}-\d\d-\d\d", eta):
+                abort(400)
+            people = flow.track(con(), g.user, req_id, version, [int(x) for x in f.getlist("item") if x.isascii() and x.isdigit()],
+                                f.get("state", ""), clean(f, "po", 40), eta, comment)
+            flash("Đã cập nhật đặt hàng. " + (told(people) if people else ""))
         elif action == "cancel":
             flow.cancel(con(), g.user, req_id, version, comment)
             flash("Đã hủy phiếu.")
@@ -893,9 +941,10 @@ def staff_import():
     return render_template("staff_done.html", created=created, updated=len(changed), xlsx=f"data:{XLSX};base64,{data}")
 
 
-SECRETS = ("graph_secret", "smtp_pass")
+SECRETS = ("graph_secret", "smtp_pass", "stock_pass")
 MAIL_KEYS = ("mail_mode", "mail_from", "graph_tenant", "graph_client", "smtp_host", "smtp_port", "smtp_security",
              "smtp_user")
+OTHER_KEYS = ("base_url", "remind_urgent", "remind_normal", "remind_from", "remind_to", "stock_url", "stock_user")
 
 
 @app.route("/quan-tri/cai-dat", methods=["GET", "POST"])
@@ -904,8 +953,9 @@ def config():
     cfg, errors = db.settings(con()), []
     if request.method == "POST":
         f = request.form
-        new_cfg = {k: f.get(k, "").strip() for k in MAIL_KEYS + ("base_url",)}
-        new_cfg["base_url"] = new_cfg["base_url"].rstrip("/")
+        new_cfg = {k: f.get(k, "").strip() for k in MAIL_KEYS + OTHER_KEYS}
+        for k in ("base_url", "stock_url"):
+            new_cfg[k] = new_cfg[k].rstrip("/")
         try:
             halls = db.parse_halls(f.get("halls", ""))
         except ValueError:
@@ -927,6 +977,14 @@ def config():
             gone = sorted(used - set(halls))
             if gone:
                 errors.append(f"{', '.join(gone)} đang có tài khoản hoặc phiếu dùng nên chưa đổi tên hay bỏ được.")
+        for k in ("remind_urgent", "remind_normal", "remind_from", "remind_to"):
+            if not re.fullmatch(r"\d{1,3}", new_cfg[k]):
+                errors.append("Giờ nhắc duyệt phải là số giờ, ghi 0 để tắt nhắc.")
+                break
+        if new_cfg["stock_url"] and not re.fullmatch(r"https?://[^\s/]+", new_cfg["stock_url"]):
+            errors.append("Địa chỉ Trung tâm Vật tư có dạng http://192.168.1.20:3000.")
+        elif new_cfg["stock_url"] and not (new_cfg["stock_user"] and (f.get("stock_pass") or cfg.get("stock_pass"))):
+            errors.append("Điền tài khoản và mật khẩu để kết nối Trung tâm Vật tư.")
         levels = db.parse_levels(f.get("levels", ""))
         if not levels or len(",".join(levels)) > 250 or any('"' in x for x in levels):
             errors.append("Ghi các level, cách nhau bằng dấu phẩy.")
@@ -945,6 +1003,7 @@ def config():
                     if f.get(k):
                         db.set_setting(con(), k, f[k].strip() if k == "graph_secret" else f[k])
             mailer.wake.set()
+            jobs.sync_now.set()
             flash("Đã lưu cài đặt.")
             return redirect(url_for("config"))
         cfg = dict(cfg, **new_cfg, halls=f.get("halls", ""), levels=f.get("levels", ""))
@@ -994,6 +1053,139 @@ def resend():
     return redirect(url_for("mails"))
 
 
+# ---------- Danh mục vật tư và tồn kho ----------
+
+def can_edit_catalog():
+    return g.user["role"] == "warehouse" or g.user["is_admin"]
+
+
+@app.get("/vat-tu")
+def materials():
+    q = request.args.get("q", "").strip()[:60]
+    page = max(1, request.args.get("trang", 1, type=int))
+    total = stock.count(con(), q)
+    rows = stock.search(con(), q, PAGE, (page - 1) * PAGE) if total else []
+    return render_template("materials.html", rows=rows, q=q, page=page, total=total, pages=(total + PAGE - 1) // PAGE,
+                           can_edit=can_edit_catalog(), sync=stock.status(con()),
+                           linked=bool(db.settings(con()).get("stock_url")), filled=stock.has_catalog(con()))
+
+
+@app.post("/vat-tu/nhap-excel")
+def materials_import():
+    if not can_edit_catalog():
+        abort(403)
+    file = request.files.get("file")
+    try:
+        if not file or not file.filename:
+            raise excel.ExcelError("Chọn file Excel.")
+        n, has_qty, skipped = stock.import_excel(con(), file, bool(request.form.get("whole")))
+        flash(f"Đã cập nhật {n} mã" + (" và tồn kho" if has_qty else "") + "."
+              + (f" Bỏ qua {skipped} dòng không đọc được số lượng." if skipped else ""))
+    except excel.ExcelError as e:
+        flash(str(e), "error")
+    return redirect(url_for("materials"))
+
+
+@app.post("/vat-tu/dong-bo")
+def materials_sync():
+    if not can_edit_catalog():
+        abort(403)
+    stock.sync(con())
+    kind, text, _ = stock.status(con()) or ("error", "Chưa cài kết nối Trung tâm Vật tư.", "")
+    flash(f"Đã lấy tồn kho từ Trung tâm Vật tư: {text}." if kind == "ok" else text, "message" if kind == "ok" else "error")
+    return redirect(url_for("materials"))
+
+
+# ---------- Duyệt thay ----------
+
+@app.route("/duyet-thay", methods=["GET", "POST"])
+def delegation():
+    is_admin, today = bool(g.user["is_admin"]), db.now()[:10]
+    if g.user["role"] not in flow.CAN_DELEGATE and not is_admin:
+        abort(403)
+    marks = ",".join("?" * len(flow.CAN_DELEGATE))
+    people = con().execute(f"SELECT * FROM users WHERE active=1 AND role IN ({marks}) ORDER BY full_name",
+                           flow.CAN_DELEGATE).fetchall()
+    errors, f = [], request.form
+    if request.method == "POST":
+        who = {p["id"]: p for p in people}
+        src = f.get("from_id", 0, type=int) if is_admin else g.user["id"]
+        dst, start, end = f.get("to_id", 0, type=int), f.get("start", ""), f.get("end", "")
+        if src not in who:
+            errors.append("Chọn người nhờ duyệt thay.")
+        if dst not in who or dst == src:
+            errors.append("Chọn người duyệt thay.")
+        try:
+            date.fromisoformat(start), date.fromisoformat(end)
+            if end < start or end < today:
+                errors.append("Ngày kết thúc phải từ hôm nay và không trước ngày bắt đầu.")
+        except ValueError:
+            errors.append("Chọn ngày bắt đầu và ngày kết thúc.")
+        if not errors and con().execute(
+                "SELECT 1 FROM delegations WHERE from_id=? AND cancelled=0 AND start_day<=? AND end_day>=?",
+                (src, end, start)).fetchone():
+            errors.append("Đã có người duyệt thay trong khoảng ngày này. Kết thúc đợt cũ trước.")
+        if not errors:
+            with db.write(con()):
+                new_id = con().execute(
+                    "INSERT INTO delegations(from_id,to_id,start_day,end_day,created_by,created_at) VALUES(?,?,?,?,?,?)",
+                    (src, dst, start, end, g.user["full_name"], db.now())).lastrowid
+                jobs.tell_delegate(con(), new_id)
+            mailer.wake.set()
+            flash(f"{who[dst]['full_name']} sẽ duyệt thay từ {flow.fmt_date(start)} đến hết {flow.fmt_date(end)}. "
+                  + (told([who[dst]["full_name"]]) if who[dst]["email"] else "Người này chưa có mail, bạn báo trực tiếp nhé."))
+            return redirect(url_for("delegation"))
+    rows = con().execute(
+        "SELECT d.*, a.full_name AS from_name, a.role AS from_role, b.full_name AS to_name FROM delegations d "
+        "JOIN users a ON a.id=d.from_id JOIN users b ON b.id=d.to_id WHERE ? OR d.from_id=? OR d.to_id=? "
+        "ORDER BY d.id DESC LIMIT 100", (is_admin, g.user["id"], g.user["id"])).fetchall()
+    return render_template("delegation.html", people=people, rows=rows, errors=errors, f=f, today=today,
+                           is_admin=is_admin), 422 if errors else 200
+
+
+@app.post("/duyet-thay/<int:d_id>/ket-thuc")
+def end_delegation(d_id):
+    d = con().execute("SELECT * FROM delegations WHERE id=?", (d_id,)).fetchone()
+    if not d:
+        abort(404)
+    if not g.user["is_admin"] and d["from_id"] != g.user["id"]:
+        abort(403)
+    con().execute("UPDATE delegations SET cancelled=1 WHERE id=?", (d_id,))
+    flash("Đã kết thúc duyệt thay. Phiếu mới sẽ gửi về người duyệt chính.")
+    return redirect(url_for("delegation"))
+
+
+# ---------- Báo cáo ----------
+
+def report_args():
+    if g.user["role"] not in flow.APPROVER_ROLES and not g.user["is_admin"]:
+        abort(403)
+    today = datetime.now(db.VN).date()
+    days = {}
+    for k, default in (("tu", today - timedelta(days=89)), ("den", today)):
+        try:
+            days[k] = date.fromisoformat(request.args.get(k, "")).isoformat()
+        except ValueError:
+            days[k] = default.isoformat()
+    hall = request.args.get("hall", "")
+    return days["tu"], days["den"], hall if hall in db.halls(con()) else ""
+
+
+@app.get("/bao-cao")
+def report_page():
+    start, end, hall = report_args()
+    return render_template("report.html", d=report.build(con(), g.user, start, end, hall), start=start, end=end,
+                           hall=hall, halls=list(db.halls(con())))
+
+
+@app.get("/bao-cao/excel")
+def report_excel():
+    start, end, hall = report_args()
+    d = report.build(con(), g.user, start, end, hall, 1000)
+    data = excel.report_book(d, f"Từ {flow.fmt_date(start)} đến {flow.fmt_date(end)}" + (f", {hall}" if hall else ""))
+    return send_file(data, mimetype=XLSX, as_attachment=True, download_name=f"bao-cao-{start}-{end}.xlsx", max_age=0)
+
+
 # ---------- Khởi động ----------
 
 def lan_ip():
@@ -1020,7 +1212,7 @@ def run(host="0.0.0.0"):
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", PORT)) == 0:
             raise SystemExit(f"Cong {PORT} dang duoc dung. Phan mem co the da chay roi, hay thu mo http://localhost:{PORT}")
-    mailer.start()
+    jobs.start()
     print(f"\n  Phan mem dat vat tu dang chay.\n  May nay:   http://localhost:{PORT}")
     if host == "0.0.0.0":
         print(f"  May khac:  http://{lan_ip()}:{PORT}")

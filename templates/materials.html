@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Vật tư{% endblock %}
+{% block body %}
+<div class="row between end"><h1>Danh mục vật tư</h1><form class="search" role="search"><div class="field"><label for="q">Tìm theo mã SAP, tên, mã máy, vị trí</label><input id="q" type="search" name="q" value="{{ q }}"></div><button class="btn slim">Tìm</button></form></div>
+{% if can_edit %}<section class="sheet stack">
+{% if linked %}<div class="row between"><div><h2>Nối với Trung tâm Vật tư</h2><p class="small {{ 'bad strong' if sync and sync[0] == 'error' else 'soft' }}">{% if not sync %}Chưa đồng bộ lần nào.{% elif sync[0] == 'ok' %}Lần gần nhất {{ sync[2]|gio }}, {{ sync[1] }}. Tự cập nhật mỗi 15 phút.{% else %}{{ sync[2]|gio }}: {{ sync[1] }}{% endif %}</p></div>
+<form method="post" action="{{ url_for('materials_sync') }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn slim">Cập nhật ngay</button></form></div>
+{% else %}<h2>Cập nhật danh mục và tồn kho</h2><p class="small soft">Dùng file xuất từ SAP (LX02) hoặc file có cột Mã SAP, Tên vật tư, Đơn vị, Tồn kho, Bin. {% if user.is_admin %}Có thể nối thẳng với app Trung tâm Vật tư trong <a href="{{ url_for('config') }}">Cài đặt</a>.{% endif %}</p>
+<form class="row end" method="post" enctype="multipart/form-data" action="{{ url_for('materials_import') }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><div class="field"><label for="f">File Excel (.xlsx)</label><input id="f" type="file" name="file" accept=".xlsx,.xlsm" required style="padding:10px 0"></div>
+<label class="check"><input type="checkbox" name="whole" value="1" checked>File gồm toàn bộ kho, mã không có trong file tính là hết hàng</label><button class="btn main">Cập nhật</button></form>{% endif %}</section>{% endif %}
+{% if rows %}<section class="sheet scroll"><table style="min-width:680px"><thead><tr><th style="width:15%">Mã SAP</th><th>Tên vật tư</th><th class="num" style="width:14%">Tồn kho</th><th style="width:20%">Vị trí</th><th style="width:16%">Máy dùng</th></tr></thead><tbody>
+{% for m in rows %}<tr><td class="code">{{ m.code }}</td><td>{{ m.name }}</td><td class="num">{% if m.stock is none %}<span class="soft">Chưa rõ</span>{% else %}<span class="{{ 'bad' if m.stock <= 0 }}">{{ m.stock|so }} {{ m.unit }}</span>{% endif %}</td><td class="soft">{{ m.bins }}</td><td class="soft">{{ m.machines|truncate(40) }}</td></tr>{% endfor %}</tbody></table></section>
+{% if pages > 1 %}<div class="row"><span>{{ total }} mã, trang {{ page }} trên {{ pages }}</span>{% if page > 1 %}<a href="{{ url_for('materials', q=q or None, trang=page-1) }}">Trang trước</a>{% endif %}{% if page < pages %}<a href="{{ url_for('materials', q=q or None, trang=page+1) }}">Trang sau</a>{% endif %}</div>{% endif %}
+{% elif filled %}<div class="sheet">Không có mã nào khớp “{{ q }}”. Thử gõ ít chữ hơn.</div>
+{% else %}<div class="sheet">Chưa có danh mục. {% if can_edit %}Tải file ở trên để bắt đầu.{% else %}Nhân viên kho sẽ cập nhật.{% endif %} Khi có danh mục, phần mềm gợi ý mã và báo mã gõ sai.</div>{% endif %}
+{% endblock %}

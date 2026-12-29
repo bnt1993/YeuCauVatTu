@@ -7,9 +7,19 @@ from PIL import Image
 from openpyxl import load_workbook
 A=str(Path(__file__).resolve().parent.parent); D=tempfile.mkdtemp(); LOG=os.path.join(D,'server.txt')
 GOT=[]; FAIL={'on':False}
+KHO={'scope':'','csv':'\ufeff"Mã SAP","Vị trí Bin","Tên vật tư","Mã phụ tùng","Số lượng","Đơn vị","Kiểu đặt hàng","Điểm đặt hàng lại","Lô đặt hàng tối thiểu","BM No"\r\n"10023451","A-01","Vòng bi 6308-2RS","",10,"PC","",,,"BT-03, BT-04"\r\n"10023451","A-02","Vòng bi 6308-2RS","",2.5,"PC","",,,""\r\n"10017820","B-07","Phớt chặn dầu, 40x62","",0,"PC","",,,""\r\n"\'-X9","C","\'=Mã lạ","",1,"PC","",,,""'}
 class H(BaseHTTPRequestHandler):
     def log_message(s,*a): pass
+    def reply(s,code,body,**h):
+        d=body.encode(); s.send_response(code); s.send_header('Content-Length',str(len(d))); [s.send_header(k.replace('_','-'),v) for k,v in h.items()]; s.end_headers(); s.wfile.write(d)
+    def do_GET(s):
+        if s.headers.get('Cookie')!='sid=abc': return s.reply(401,'{"error":"Chưa đăng nhập"}')
+        s.reply(200,json.dumps({'id':'xem','scope':KHO['scope']}) if s.path=='/api/me' else KHO['csv'])
+    def kho(s,b):
+        ok=s.headers.get('X-LX02-Request')=='1' and b.get('password')=='Xem@1234'
+        s.reply(200 if ok else 401,'{"ok":1}' if ok else '{"error":"Sai ID hoặc mật khẩu"}',**({'Set_Cookie':'sid=abc; HttpOnly; SameSite=Strict; Path=/'} if ok else {}))
     def do_POST(s):
+        if s.path in ('/api/login','/api/logout'): return s.kho(json.loads(s.rfile.read(int(s.headers['Content-Length']))))
         b=s.rfile.read(int(s.headers['Content-Length']))
         if 'token' in s.path:
             q=urllib.parse.parse_qs(b.decode()); ok=q['client_secret']==['bi-mat']
@@ -49,7 +59,7 @@ def add(name,user,role,halls=(),email=True,expect=True):
     if not expect: ok(r.status_code==422,'reject '+user); return
     ok(len(m)==2,'add '+user+r.text[-900:]); c=C(); c.post('/dang-nhap',dict(username=user,password=m[1]))
     ok('lần đăng nhập đầu' in c.get('/').text,'must change'); c.post('/doi-mat-khau',dict(current=m[1],password='matkhaumoi1',password2='matkhaumoi1')); return c
-CFG=dict(base_url='http://10.0.0.5:8080',halls='Hall 1: KS, VK, TOOLROOM\nHall 2: MOLD',levels='9, 12, 13, 14, 16',mail_mode='graph',mail_from='vattu@congty.vn',graph_tenant='t',graph_client='c',graph_secret='sai',smtp_security='starttls')
+CFG=dict(base_url='http://10.0.0.5:8080',halls='Hall 1: KS, VK, TOOLROOM\nHall 2: MOLD',levels='9, 12, 13, 14, 16',mail_mode='graph',mail_from='vattu@congty.vn',graph_tenant='t',graph_client='c',graph_secret='sai',smtp_security='starttls',remind_urgent='4',remind_normal='24',remind_from='0',remind_to='24')
 def key(c): return re.search(r'submit_key" value="(\w+)"',c.get('/phieu/moi').text)[1]
 X={'X-Requested-With':'fetch'}
 def form(k,hall='Hall 1|KS',rows=(('0','10023451','Vòng bi 6308-2RS','4','cái','n'),),**kw):
@@ -168,5 +178,66 @@ r=up(ad,I,staff([('bao','Bảo','','','Nhân viên yêu cầu','')]),I); ok(up(h
 ok(ad.post(I,dict(rows='[{"username":"zz","full_name":"Z","role":"Quản trị"}]')).status_code==422,'no admin via import'); ok(ad.post(I,dict(rows='x')).status_code==422,'bad rows')
 do(long_,'approve'); rows=json.dumps([dict(username='bao',full_name='Bảo',role='Nhân viên yêu cầu',line=2)]); r=ad.post(I,dict(rows=rows)); ok(r.status_code==409 and 'Chưa có gì được lưu' in r.text and bao.get(P).text.count('Bạn duyệt phiếu này')==1,'stuck guard')
 big=staff([(f'B{i}',f'Người {i}','','','Nhân viên yêu cầu') for i in range(500)],head=('ID','Họ và tên','Chức vụ','Level','Vai trò')); r=up(ad,I,big,I); rows=html.unescape(re.search(r'name="rows" value="([^"]*)"',r.text)[1]); t0=time.time(); r=ad.post(I,dict(rows=rows)); ok('Đã tạo 500' in r.text,'500'); print('500 people',round(time.time()-t0,1),'s')
+
+# ==== 7 nâng cấp ====
+sys.path.insert(0,A); DB=lambda q,*a: (lambda c:(c.execute(q,a).fetchall(),c.commit(),c.close())[0])(sqlite3.connect(D+'/vattu.db',timeout=10))
+def wake(): ad.post('/quan-tri/cai-dat',dict(CFG,graph_secret=''))        # lưu cài đặt đánh thức việc chạy nền
+def new(c,**k): r=c.post('/phieu/moi',form(key(c),**k),headers=X); ok(r.status_code==200,'new '+r.text); return r.json()['url']
+DB("update requests set last_remind='2099-01-01'")   # bỏ qua phiếu cũ
+time.sleep(.5); GOT.clear()
+# -- 1. Duyệt thay
+today=dt.date.today(); iso=lambda n:(today+dt.timedelta(n)).isoformat()
+uid=dict(DB('select username,id from users'))
+ok(hung.get('/duyet-thay').status_code==403 and mai.get('/duyet-thay').status_code==403,'delegation roles')
+for bad in (dict(to_id=uid['mai'],start=iso(0),end=iso(2)),dict(to_id=uid['bao'],start=iso(0),end=iso(2)),dict(to_id=uid['long'],start=iso(2),end=iso(1)),dict(to_id=uid['long'],start='x',end='')): ok(bao.post('/duyet-thay',bad).status_code==422,'bad delegation '+str(bad))
+P=new(hung,purpose='Thử duyệt thay'); mails(1); do(mai,'approve'); mails(2); do(tai,'approve'); ok(mails(1)[0][0]=='bao@congty.vn','before delegation')
+r=bao.post('/duyet-thay',dict(to_id=uid['long'],from_id=uid['son'],start=iso(0),end=iso(2))); ok('sẽ duyệt thay' in r.text,'delegate'); g=mails(2)
+ok([x[0] for x in g]==['long@congty.vn']*2 and any('nhờ anh/chị duyệt' in x[1] for x in g) and any('phiếu đang chờ, thay' in x[1] and 'Thử duyệt thay' in x[2] for x in g),'delegate mails '+str([x[:2] for x in g]))
+ok(DB('select from_id from delegations')==[(uid['bao'],)],'cannot delegate for others')
+ok(bao.post('/duyet-thay',dict(to_id=uid['tai'],start=iso(1),end=iso(5))).status_code==422,'overlap')
+ok('Phạm Đức Long (thay Trần Quốc Bảo)' in long_.get(P).text and 'Bạn duyệt phiếu này' in long_.get(P).text and 'Thử duyệt thay' in long_.get('/phieu').text,'delegate sees')
+ok('Bạn duyệt phiếu này' in bao.get(P).text and 'Bạn duyệt phiếu này' not in tai.get(P).text,'owner still can, others cannot')
+ok('Đã duyệt' in do(long_,'approve').text,'delegate approves'); mails(1); t=hung.get(P).text; ok('duyệt thay Trần Quốc Bảo' in t and 'Phạm Đức Long (thay Trần Quốc Bảo)' in t,'history')
+P=new(hung,purpose='Gửi thẳng người thay'); mails(1); do(mai,'approve'); mails(2); do(tai,'approve'); g=mails(1); ok(g[0][0]=='long@congty.vn' and 'đang duyệt thay Trần Quốc Bảo' in g[0][2],'mail to delegate only')
+ok(tai.post('/duyet-thay/1/ket-thuc',{},src='/duyet-thay').status_code==403,'end by others'); ok('Đã kết thúc' in bao.post('/duyet-thay/1/ket-thuc',{},src='/duyet-thay').text,'end'); ok('Bạn duyệt phiếu này' not in long_.get(P).text and 'vừa được xử lý' in do(long_,'approve',v='3').text,'no longer')
+ad.post('/duyet-thay',dict(from_id=uid['son'],to_id=uid['bao'],start=iso(3),end=iso(4))); mails(1); ok('Sắp tới' in ad.get('/duyet-thay').text and len(DB('select 1 from delegations where notified=0'))==1,'future one')
+do(bao,'return','x'); mails(2); ok('Bạn duyệt phiếu này' in long_.get(P).text,'self'); GOT.clear()
+# -- 2. Nhắc duyệt
+DB("update requests set stage_since=datetime('now','+7 hours','-5 hours'),last_remind='' where id=?",int(P.split('/')[-1])); wake(); g=mails(2); ok([x[0] for x in g]==['long@congty.vn','tai@congty.vn'] and '[Nhắc duyệt] 1 phiếu' in g[0][1],'remind urgent after 4h '+str([x[:2] for x in g]))
+wake(); ok(mails(1,2)==[],'not again at once'); ad.post('/quan-tri/cai-dat',dict(CFG,graph_secret='',remind_from='0',remind_to='0')); DB("update requests set last_remind='' where id=?",int(P.split('/')[-1])); ad.post('/quan-tri/cai-dat',dict(CFG,graph_secret='',remind_from='0',remind_to='0')); ok(mails(1,2)==[],'quiet hours')
+DB("update requests set urgent=0 where id=?",int(P.split('/')[-1])); wake(); ok(mails(1,2)==[],'normal waits 24h'); ok(ad.post('/quan-tri/cai-dat',dict(CFG,remind_normal='abc')).status_code==422,'bad hours')
+do(tai,'approve'); mails(1); do(bao,'approve'); mails(1); do(son,'approve'); mails(2)
+# -- 3. Theo dõi đặt hàng
+ok('Đặt hàng (' in mai.get('/phieu').text and 'Cập nhật đặt hàng' in mai.get(P).text and 'Cập nhật đặt hàng' not in bao.get(P).text and 'Chờ đặt hàng' in hung.get(P).text,'track ui')
+it=[x[0] for x in DB('select id from items where request_id=?',int(P.split('/')[-1]))]
+def tr(c,items=it,**k): return c.post(P+'/xu-ly',[('action','track'),('version',(ver(mai) or [0,'0'])[1])]+[('item',i) for i in items]+list(k.items()),src=P)
+ok('vừa được cập nhật' in tr(bao,state='ordered').text,'only warehouse'); ok('Chọn ít nhất' in tr(mai,[],state='ordered').text and 'lý do không đặt' in tr(mai,state='dropped').text and 'Chọn lại' in tr(mai,[1],state='ordered').text,'track checks')
+ok('Đang gửi mail' in tr(mai,state='ordered',po='4500012345',eta='2027-01-08').text,'ordered'); g=mails(1); ok(g[0][0]=='hung@congty.vn' and '[Đã đặt hàng]' in g[0][1] and '4500012345' in g[0][2] and '08/01/2027' in g[0][2],'ordered mail')
+ok('4500012345' in hung.get(P).text and 'Đã đặt hàng' in hung.get('/phieu?loc=dang-mua').text,'visible'); tr(mai,state='arrived'); ok('[Hàng đã về]' in mails(1)[0][1],'arrived mail'); tr(mai,state='delivered'); ok(mails(1,2)==[],'no mail when handed over')
+ok('Đã giao đủ' in hung.get('/phieu?loc=xong').text and P not in hung.get('/phieu?loc=dang-mua').text,'finished'); c=[x.value for x in lw(io.BytesIO(ad.get('/phieu/xuat-excel?loc=xong').content)).active[2]]; ok(c[-3:-1]==['Đã giao','4500012345'],'export track '+str(c))
+# -- 5. Cảnh báo trùng (chưa có danh mục)
+A1=new(hung,rows=[('0','DUP-1','Van','3','cái','')]); mails(1); j=mai.get('/api/vat-tu?ma=dup-1',headers=X).json(); ok(len(j['dup'])==1 and 'chờ Nhân viên kho' in j['dup'][0] and j['unknown'] is False and j['name']=='Van','dup '+str(j)); ok(hung.get(f"/api/vat-tu?ma=DUP-1&tru={A1.split('/')[-1]}").json()['dup']==[],'not itself')
+A2=new(mai,rows=[('0','DUP-1','Van','1','cái','')]); mails(2); ok('Đang đặt ở' in long_.get(A2).text and A1 in long_.get(A2).text,'approver sees dup')
+ok([m['code'] for m in hung.get('/api/tim-vat-tu?q=van').json()]==['DUP-1'],'search history'); ok(hung.get('/api/tim-vat-tu?q=v').json()==[],'short q')
+# -- 4 + 6. Danh mục, tồn kho từ Excel LX02
+def book(rows): w=Workbook(); [w.active.append(x) for x in rows]; return sv(w)
+L=['Material','Plant','Storage Bin','Material Description','Available Stock','Base Unit of Measure']
+IM='/vat-tu/nhap-excel'; ok(hung.s.post(U+IM,data=dict(csrf=hung.csrf('/phieu'))).status_code==403,'catalog roles')
+r=up(mai,IM,book([L,['10023451','P1','A-01','Vòng bi 6308',10,'PC'],['10023451','P1','A-02','Vòng bi 6308',2.5,'PC'],[10017820,'P1','B-07','Phớt chặn dầu','1.234,500','PC'],['Z1','P1','B','Lạ','1.000','PC']]),'/vat-tu',data=None) if 0 else mai.s.post(U+IM,data=dict(csrf=mai.csrf('/vat-tu'),whole='1'),files={'file':('LX02.xlsx',book([L,['10023451','P1','A-01','Vòng bi 6308',10,'PC'],['10023451','P1','A-02','Vòng bi 6308',2.5,'PC'],[10017820,'P1','B-07','Phớt chặn dầu','1.234,500','PC'],['Z1','P1','B','Lạ','1.000','PC']]))})
+ok('Đã cập nhật 2 mã và tồn kho. Bỏ qua 1 dòng' in r.text,'lx02 '+r.text[-300:]); ok(DB("select code,stock,bins,name from materials order by code")==[('10017820',1234.5,'B-07','Phớt chặn dầu'),('10023451',12.5,'A-01, A-02','Vòng bi 6308')],'aggregate')
+j=hung.get('/api/vat-tu?ma=10023451').json(); ok(j['stock']=='Tồn 12,5 PC tại A-01, A-02' and not j['unknown'],str(j)); ok([m['code'] for m in hung.get('/api/tim-vat-tu?q=vong bi').json()]==['10023451'] and [m['code'] for m in hung.get('/api/tim-vat-tu?q=PHOT dau').json()]==['10017820'],'accentless search')
+r=hung.post('/phieu/moi',form(key(hung),rows=[('7','1002345l','a','1','cái','')]),headers=X); ok(r.status_code==422 and r.json()['unknown']==['7'] and 'không có trong danh mục' in r.json()['errors'][0],'typo blocked')
+r=hung.post('/phieu/moi',form(key(hung),rows=[('7','MOI-9','a','1','cái','')])+[('new_7','1')],headers=X); ok(r.status_code==200,'override'); mails(1); ok('Mã không có trong danh mục' in mai.get(r.json()['url']).text,'flagged'); A3=new(hung,rows=[('0','10023451','Vòng bi','2','cái','')]); mails(1); ok('12,5 PC' in mai.get(A3).text and 'A-01, A-02' in mai.get(A3).text,'stock for approver')
+r=mai.s.post(U+IM,data=dict(csrf=mai.csrf('/vat-tu'),whole='1'),files={'file':('m.xlsx',book([['Mã SAP','Tên vật tư','Đơn vị'],['NEW1','Dây đai','sợi']]))}); ok(DB("select stock from materials where code in ('NEW1','10023451') order by code")==[(12.5,),(None,)],'names only keeps stock')
+# -- 6. Nối app kho
+K=dict(CFG,graph_secret='',stock_url='http://127.0.0.1:9911/',stock_user='xem'); ok(ad.post('/quan-tri/cai-dat',K).status_code==422,'needs password')
+ad.post('/quan-tri/cai-dat',dict(K,stock_pass='sai')); time.sleep(1); ok('Sai ID hoặc mật khẩu' in mai.get('/vat-tu').text and DB("select stock from materials where code='10023451'")==[(12.5,)],'wrong password keeps data')
+r=ad.post('/quan-tri/cai-dat',dict(K,stock_pass='Xem@1234')); ok('Xem@1234' not in r.text,'hidden'); r=mai.post('/vat-tu/dong-bo',{},src='/vat-tu'); ok('Đã lấy tồn kho từ Trung tâm Vật tư: 3 mã' in r.text,'sync '+r.text[-400:])
+ok(DB("select code,name,stock,bins,machines from materials order by code")==[('-X9','=Mã lạ',1,'C',''),('10017820','Phớt chặn dầu, 40x62',0,'',''),('10023451','Vòng bi 6308-2RS',12.5,'A-01, A-02','BT-03, BT-04'),('NEW1','Dây đai',None,'','')],str(DB("select code,name,stock,bins,machines from materials order by code")))
+KHO['scope']='A'; ok('một phần kho' in mai.post('/vat-tu/dong-bo',{},src='/vat-tu').text,'scoped account'); KHO['scope']=''; KHO['csv']='<html>'; ok('khác mẫu' in mai.post('/vat-tu/dong-bo',{},src='/vat-tu').text and len(DB('select 1 from materials'))==4,'bad csv keeps')
+ad.post('/quan-tri/cai-dat',CFG|dict(graph_secret=''))
+# -- 7. Báo cáo
+ok(hung.get('/bao-cao').status_code==403,'report roles'); t=bao.get('/bao-cao').text; ok('Vật tư được đặt nhiều nhất' in t and 'BT-03' in t and 'Head of Maintenance' in t,'report'); ok('Không có phiếu nào' in hvk.get('/bao-cao').text,'report scope'); ok('Không có phiếu nào' in ad.get('/bao-cao?tu=2020-01-01&den=2020-02-01').text and ad.get('/bao-cao?tu=x&hall=y').status_code==200,'report args')
+w=lw(io.BytesIO(ad.get('/bao-cao/excel').content)); ok(w.sheetnames==['Vật tư','Máy','Khu vực','Thời gian duyệt','Theo tháng'] and w['Thời gian duyệt']['A4'].value=='Nhân viên kho' and w['Thời gian duyệt']['B4'].value>=3,'report xlsx')
 print('OK',n,'checks'); print(open(LOG,encoding='utf-8',errors='replace').read()[-800:])
 p.terminate()

@@ -17,9 +17,9 @@ p{margin:0}
 
 /* Thanh trên cùng */
 .top{background:var(--ink);color:#fff}
-.top-in{max-width:1160px;margin:0 auto;padding:0 24px;min-height:60px;display:flex;flex-wrap:wrap;align-items:center;gap:0 28px}
+.top-in{max-width:1380px;margin:0 auto;padding:0 24px;min-height:60px;display:flex;flex-wrap:wrap;align-items:center;gap:0 28px}
 .brand{font-weight:700;font-size:18px;color:#fff;text-decoration:none}
-.top nav{display:flex;flex-wrap:wrap;gap:0 24px;flex:1 1 auto}
+.top nav{display:flex;flex-wrap:wrap;gap:0 20px;flex:1 1 auto}
 .top nav a{color:#d5dee6;text-decoration:none;padding:18px 0}
 .top nav a:hover{color:#fff}
 .top nav a[aria-current]{color:#fff;font-weight:600;box-shadow:inset 0 -4px 0 var(--wait)}
@@ -101,10 +101,23 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 details summary::before{content:'+';width:20px}
 details[open] summary::before{content:'\2212'}
 
+.dup{color:#7a4a00;margin-top:4px}
+.only-small{display:none}
+.bar{height:10px;margin-top:5px}
+.bar i{display:block;height:100%;min-width:2px;background:var(--ink);border-radius:0 4px 4px 0}
+.cols.even{grid-template-columns:repeat(2,minmax(0,1fr))}
+
 /* Dòng vật tư khi tạo phiếu */
 .head-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:18px 24px;align-items:end}
 .line{display:grid;grid-template-columns:150px minmax(0,3fr) 100px 90px minmax(0,2fr) auto auto;gap:8px 12px;align-items:end;padding-bottom:16px;border-bottom:1px solid var(--line)}
-.line .pics{grid-column:1/-1}
+.line .pics,.line .info,.line .info-new{grid-column:1/-1}
+.line .info:empty{display:none}
+.line .info .dup{margin:0}
+.line .field{position:relative}
+.suggest{position:absolute;z-index:5;top:100%;left:0;width:max(100%,380px);max-width:calc(100vw - 64px);max-height:320px;overflow:auto;margin-top:2px;background:#fff;border:1px solid var(--ink);box-shadow:0 6px 18px rgba(22,50,79,.22)}
+.suggest button{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;width:100%;padding:9px 12px;border:0;border-bottom:1px solid var(--line);background:#fff;color:inherit;font:inherit;font-size:15px;text-align:left;cursor:pointer}
+.suggest button:hover,.suggest button.on{background:#fff3c9}
+.suggest .nm{grid-column:1/-1;font-size:14px;overflow-wrap:anywhere}
 .line .pics:empty{display:none}
 .pics .pic{width:88px;height:88px}
 .pics .pic button{position:absolute;inset:auto 0 0 0;min-height:32px;border:0;background:rgba(22,50,79,.88);color:#fff;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
@@ -134,6 +147,10 @@ details[open] summary::before{content:'\2212'}
  .goods tr:last-child{border-bottom:0}
  .goods td{padding:0;border:0;grid-column:1}
  .goods td.num{grid-column:2;grid-row:1}
+ .only-small{display:inline}.wide{display:none}
+ .goods td.stock-cell:not(:has(.strong)){display:none}
+ .goods td.pick-cell{position:absolute}.goods tr:has(.pick-cell){position:relative;padding-left:38px}.goods td.pick-cell{left:0;top:12px}
+ .cols.even{display:grid;grid-template-columns:minmax(0,1fr)}
  .goods td.pic-cell{grid-column:1/-1;order:9}.goods td.pic-cell:empty{display:none}.goods td.pic-cell .pics{margin-top:8px}
  .log li{grid-template-columns:minmax(0,1fr)}
  .head-grid>*{grid-column:1/-1!important}

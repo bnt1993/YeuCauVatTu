@@ -38,11 +38,69 @@ def covers(user, hall):
     return not user["halls"] or f"|{hall}|" in user["halls"]
 
 
-def approvers(con, stage, hall):
-    """Mọi người có quyền duyệt cấp này. Hai Sup hai ca đều nằm trong danh sách, ai đang trực thì duyệt."""
+# ---------- Duyệt thay ----------
+
+CAN_DELEGATE = ("sup", "head_hall", "head_maint")   # người nhờ và người thay đều thuộc các vai trò này
+DELEGATION_ON = "d.cancelled=0 AND d.start_day<=? AND d.end_day>=?"
+
+
+def today2():
+    return [db.now()[:10]] * 2
+
+
+def with_hats(con, user):
+    """Thêm các vai người này đang giữ hôm nay: vai của mình và vai được nhờ duyệt thay."""
+    u = dict(user)
+    u["hats"] = [{"role": u["role"], "halls": u["halls"], "for_name": ""}]
+    if u["role"] in CAN_DELEGATE:
+        u["hats"] += [dict(r) for r in con.execute(
+            f"SELECT f.role, f.halls, f.full_name AS for_name FROM delegations d JOIN users f ON f.id=d.from_id "
+            f"WHERE d.to_id=? AND f.active=1 AND {DELEGATION_ON}", [u["id"]] + today2()) if r["role"] in CAN_DELEGATE]
+    return u
+
+
+def hats(user):
+    try:
+        return user["hats"]
+    except (KeyError, IndexError):
+        return [{"role": user["role"], "halls": user["halls"], "for_name": ""}]
+
+
+def hat_for(user, req):
+    """Vai dùng để duyệt phiếu này; vai của chính mình được ưu tiên."""
+    return next((h for h in hats(user) if STAGE_OF.get(h["role"], 0) == req["stage"] and covers(h, req["hall"])), None)
+
+
+def _people(con, stage, hall):
+    """Từng người giữ cấp này, kèm những người đang duyệt thay họ."""
     people = con.execute("SELECT * FROM users WHERE active=1 AND role=? ORDER BY full_name",
                          (STAGES[stage][0],)).fetchall()
-    return [p for p in people if covers(p, hall)]
+    return [(dict(p, for_name=""), [dict(r) for r in con.execute(
+        f"SELECT t.*, ? AS for_name FROM delegations d JOIN users t ON t.id=d.to_id WHERE d.from_id=? AND t.active=1 "
+        f"AND {DELEGATION_ON}", [p["full_name"], p["id"]] + today2()) if r["role"] in CAN_DELEGATE])
+        for p in people if covers(p, hall)]
+
+
+def _unique(people):
+    seen = {}
+    for p in people:
+        seen.setdefault(p["id"], p)
+    return list(seen.values())
+
+
+def approvers(con, stage, hall):
+    """Mọi người có quyền duyệt cấp này. Hai Sup hai ca đều nằm trong danh sách, ai đang trực thì duyệt."""
+    pairs = _people(con, stage, hall)
+    return _unique([p for p, _ in pairs] + [t for _, ts in pairs for t in ts])
+
+
+def receivers(con, stage, hall):
+    """Người nhận mail: ai đang nhờ duyệt thay thì mail chuyển cho người thay."""
+    return _unique([x for p, ts in _people(con, stage, hall) for x in (ts or [p])])
+
+
+def names(people):
+    return ", ".join(p["full_name"] + (f" (thay {p['for_name']})" if p["for_name"] else "") for p in people)
 
 
 def require_approver(con, stage, hall):
@@ -56,8 +114,7 @@ def require_approver(con, stage, hall):
 def can_act(user, req):
     """Người này có đang giữ quyền duyệt phiếu không?"""
     return (req["status"] == "open" and req["stage"] >= 1
-            and STAGE_OF.get(user["role"]) == req["stage"]
-            and covers(user, req["hall"]))
+            and hat_for(user, req) is not None)
 
 
 def first_stage(user):
@@ -81,35 +138,98 @@ def can_cancel(user, req):
 def can_view(user, req):
     if user["is_admin"] or req["requester_id"] == user["id"]:
         return True
-    return STAGE_OF.get(user["role"], 0) >= 1 and covers(user, req["hall"])
+    return any(STAGE_OF.get(h["role"], 0) >= 1 and covers(h, req["hall"]) for h in hats(user))
+
+
+def _hat_sql(hat):
+    mine = hall_list(hat)
+    return (f"r.hall IN ({','.join('?' * len(mine))})", mine) if mine else ("1=1", [])
 
 
 def scope_sql(user):
     """Điều kiện SQL tương ứng với can_view."""
     if user["is_admin"]:
         return "1=1", []
-    if STAGE_OF.get(user["role"], 0) >= 1:
-        mine = hall_list(user)
-        if mine:
-            return f"r.hall IN ({','.join('?' * len(mine))})", mine
-        return "1=1", []
-    return "r.requester_id=?", [user["id"]]
+    sql, args = ["r.requester_id=?"], [user["id"]]
+    for h in hats(user):
+        if STAGE_OF.get(h["role"], 0) >= 1:
+            part, more = _hat_sql(h)
+            sql.append(part)
+            args += more
+    return "(" + " OR ".join(sql) + ")", args
 
 
 def mine_sql(user):
     """Điều kiện SQL cho các phiếu đang chờ chính người này: duyệt, hoặc sửa phiếu của mình."""
-    stage = STAGE_OF.get(user["role"], 0)
-    sql, args = "(r.stage=0 AND r.requester_id=?)", [user["id"]]
-    if stage:
-        scope, more = scope_sql(dict(user, is_admin=0))
-        sql, args = f"({sql} OR (r.stage=? AND {scope}))", args + [stage] + more
-    return "r.status='open' AND " + sql, args
+    sql, args = ["(r.stage=0 AND r.requester_id=?)"], [user["id"]]
+    for h in hats(user):
+        if STAGE_OF.get(h["role"], 0) >= 1:
+            part, more = _hat_sql(h)
+            sql.append(f"(r.stage=? AND {part})")
+            args += [STAGE_OF[h["role"]]] + more
+    return "r.status='open' AND (" + " OR ".join(sql) + ")", args
 
 
-def _event(con, req_id, user, action, src, dst, comment=""):
-    con.execute("INSERT INTO events(request_id,user_id,user_name,action,from_stage,to_stage,comment,at) "
-                "VALUES(?,?,?,?,?,?,?,?)",
-                (req_id, user["id"], user["full_name"], action, src, dst, comment, db.now()))
+# ---------- Theo dõi sau khi duyệt xong ----------
+
+TRACK = {"": "Chờ đặt hàng", "ordered": "Đã đặt hàng", "arrived": "Hàng đã về", "delivered": "Đã giao",
+         "dropped": "Không đặt"}
+FINAL = ("delivered", "dropped")
+NOT_FINISHED = "EXISTS(SELECT 1 FROM items x WHERE x.request_id=r.id AND x.state NOT IN ('delivered','dropped'))"
+TO_ORDER = "EXISTS(SELECT 1 FROM items x WHERE x.request_id=r.id AND x.state='')"
+
+
+def can_track(user, req):
+    return req["status"] == "done" and (user["role"] == "warehouse" or bool(user["is_admin"]))
+
+
+def track_label(states):
+    """Tình trạng chung của phiếu là tình trạng của dòng chậm nhất."""
+    left = [x for x in states if x not in FINAL]
+    if not left:
+        return "Không đặt" if all(x == "dropped" for x in states) else "Đã giao đủ"
+    slow = min(left, key=list(TRACK).index)
+    n = sum(x == slow for x in states)
+    return TRACK[slow] + (f" {n}/{len(states)} dòng" if n < len(states) else "")
+
+
+def track(con, user, req_id, version, item_ids, state, po, eta, comment):
+    if state not in TRACK or not state:
+        raise FlowError("Chọn tình trạng mới.")
+    if not item_ids:
+        raise FlowError("Chọn ít nhất một dòng vật tư.")
+    if state == "dropped" and not comment:
+        raise FlowError("Ghi lý do không đặt để người yêu cầu biết.")
+    with db.write(con):
+        req = get(con, req_id)
+        if not can_track(user, req) or req["version"] != version:
+            raise FlowError("Phiếu này vừa được cập nhật ở nơi khác. Đây là trạng thái mới nhất.")
+        items = [i for i in get_items(con, req_id) if i["id"] in item_ids]
+        if len(items) != len(set(item_ids)):
+            raise FlowError("Chọn lại dòng vật tư.")
+        for i in items:
+            con.execute("UPDATE items SET state=?, po=?, eta=? WHERE id=?",
+                        (state, po or i["po"], eta or i["eta"], i["id"]))
+        con.execute("UPDATE requests SET version=version+1 WHERE id=?", (req_id,))
+        text = f"{TRACK[state]}: {', '.join(i['sap_code'] for i in items)}"
+        if po:
+            text += f". PR/PO {po}"
+        if eta and state == "ordered":
+            text += f". Dự kiến về {fmt_date(eta)}"
+        if comment:
+            text += f". {comment}"
+        _event(con, req_id, user, "track", req["stage"], req["stage"], text)
+        if state == "delivered":            # người yêu cầu vừa nhận tận tay, không cần mail
+            return []
+        people = con.execute("SELECT * FROM users WHERE id=? AND active=1", (req["requester_id"],)).fetchall()
+        return _queue(con, get(con, req_id), people, f"[{TRACK[state]}] {req['code']} - {req['purpose'][:80]}",
+                      f"{escape(user['full_name'])} (kho) vừa cập nhật phiếu đặt vật tư của anh/chị.", text, "Mở phiếu")
+
+
+def _event(con, req_id, user, action, src, dst, comment="", for_name=""):
+    con.execute("INSERT INTO events(request_id,user_id,user_name,action,from_stage,to_stage,comment,at,for_name) "
+                "VALUES(?,?,?,?,?,?,?,?,?)",
+                (req_id, user["id"], user["full_name"], action, src, dst, comment, db.now(), for_name))
 
 
 def _items(con, req_id, items):
@@ -236,14 +356,14 @@ def approve(con, user, req_id, version, comment):
         req = get(con, req_id)
         if not can_act(user, req) or req["version"] != version:
             raise FlowError("Phiếu này vừa được xử lý ở nơi khác. Đây là trạng thái mới nhất.")
-        src = req["stage"]
+        src, acting = req["stage"], hat_for(user, req)["for_name"]
         if src == LAST:
             _move(con, req, LAST + 1, "done")
-            _event(con, req_id, user, "approve", src, LAST + 1, comment)
+            _event(con, req_id, user, "approve", src, LAST + 1, comment, acting)
             return notify_done(con, req_id, user, comment)
         require_approver(con, src + 1, req["hall"])
         _move(con, req, src + 1)
-        _event(con, req_id, user, "approve", src, src + 1, comment)
+        _event(con, req_id, user, "approve", src, src + 1, comment, acting)
         return notify_next(con, req_id, user, comment)
 
 
@@ -260,7 +380,7 @@ def send_back(con, user, req_id, version, comment):
         if dst:
             require_approver(con, dst, req["hall"])
         _move(con, req, dst)
-        _event(con, req_id, user, "return", src, dst, comment)
+        _event(con, req_id, user, "return", src, dst, comment, hat_for(user, req)["for_name"])
         return notify_back(con, req_id, user, src, comment)
 
 
@@ -317,7 +437,7 @@ def _queue(con, req, people, subject, intro, comment, button):
             if comment else "")
     sent = []
     seen = set()
-    for p in people:
+    for p in map(dict, people):
         addr = p["email"].strip()
         if not addr or addr.lower() in seen:
             continue
@@ -326,7 +446,8 @@ def _queue(con, req, people, subject, intro, comment, button):
             "<div style='font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#16324f;"
             "max-width:680px'>"
             f"<p style='margin:0 0 16px'>Chào {escape(p['full_name'])},</p>"
-            f"<p style='margin:0 0 16px'>{intro}</p>{note}"
+            f"<p style='margin:0 0 16px'>{intro}"
+            + (f" Anh/chị đang duyệt thay {escape(p['for_name'])}." if p.get("for_name") else "") + f"</p>{note}"
             f"<p style='margin:0 0 12px'><b>{escape(req['code'])}</b>, {urgent}cần trước {fmt_date(req['needed_by'])}"
             f"<br>Người yêu cầu: {escape(req['requester_name'])}{where}<br>Mục đích: {escape(req['purpose'])}</p>"
             "<table style='border-collapse:collapse;width:100%;font-size:14px;margin:0 0 20px'>"
@@ -342,7 +463,7 @@ def _queue(con, req, people, subject, intro, comment, button):
             "VALUES(?,?,?,?,?,?,?,?)",
             (req["id"], p["full_name"], addr, " ".join(subject.split()), html,
              "held" if cfg.get("mail_mode", "off") == "off" else "pending", t, t))
-        sent.append(p["full_name"])
+        sent.append(p["full_name"] + (f" (thay {p['for_name']})" if p.get("for_name") else ""))
     return sent
 
 
@@ -354,7 +475,7 @@ def notify_next(con, req_id, actor, comment=""):
     else:
         intro = (f"{escape(actor['full_name'])} ({label(req['stage'] - 1)}) đã duyệt phiếu đặt vật tư này. "
                  "Phiếu đang chờ anh/chị duyệt tiếp.")
-    return _queue(con, req, approvers(con, req["stage"], req["hall"]),
+    return _queue(con, req, receivers(con, req["stage"], req["hall"]),
                   f"[Cần duyệt] {urgent}{req['code']} - {req['purpose'][:80]}", intro, comment,
                   "Mở phiếu để duyệt")
 
@@ -368,7 +489,7 @@ def notify_back(con, req_id, actor, src, comment):
         button = "Mở phiếu để sửa"
     else:
         # Báo mọi người của cấp đó: người đã duyệt trước đây có thể không trực ca này.
-        people = approvers(con, req["stage"], req["hall"])
+        people = receivers(con, req["stage"], req["hall"])
         intro = (f"{escape(actor['full_name'])} ({label(src)}) đã trả phiếu về cho anh/chị xem lại. "
                  "Anh/chị có thể duyệt lại hoặc trả tiếp về cấp trước.")
         button = "Mở phiếu để xem lại"

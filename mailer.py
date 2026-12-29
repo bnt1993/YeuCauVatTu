@@ -150,22 +150,3 @@ def run_once(con):
             con.execute("UPDATE mails SET status='sent', attempts=attempts+1, error='', sent_at=? WHERE id=?",
                         (db.now(), m["id"]))
     return len(rows)
-
-
-def worker():
-    while True:
-        wake.clear()
-        try:
-            con = db.connect()
-            try:
-                run_once(con)
-            finally:
-                con.close()
-            db.daily_backup()
-        except Exception:
-            log.exception("Lỗi ở luồng gửi mail")
-        wake.wait(20)
-
-
-def start():
-    threading.Thread(target=worker, daemon=True, name="mail").start()

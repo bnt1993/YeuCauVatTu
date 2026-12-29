@@ -12,10 +12,12 @@
 <div><div class="strong">{{ c.name }}</div>{% if c.at %}<div>{{ 'Từ ' if c.state == 'now' }}{{ c.at|gio }}</div>{% endif %}</div></li>
 {% endfor %}</ol>
 <div class="cols {{ '' if can_act or can_edit else 'one' }}">
-<section class="sheet"><h2>{{ items|length }} vật tư</h2>
-<table class="goods"><thead><tr><th style="width:16%">Mã SAP</th><th>Tên vật tư</th><th class="num" style="width:15%">Số lượng</th><th style="width:24%">Ghi chú</th><th style="width:22%">Ảnh</th></tr></thead><tbody>
-{% for i in items %}<tr><td class="code">{{ i.sap_code }}</td><td>{{ i.name }}</td><td class="num">{{ i.qty|sl }} {{ i.unit }}</td>
-<td class="soft">{{ i.note }}{% if i.is_new %}{% if i.note %}<br>{% endif %}Mã này lần đầu được dùng{% endif %}</td>
+<section class="sheet"><div class="row between"><h2>{{ items|length }} vật tư</h2>{% if req.status == 'done' %}<span class="strong">{{ track }}</span>{% endif %}</div>
+<table class="goods"><thead><tr>{% if can_track %}<th style="width:36px"></th>{% endif %}<th style="width:15%">Mã SAP</th><th>Tên vật tư</th><th class="num" style="width:12%">Số lượng</th><th style="width:15%">Tồn kho</th><th style="width:23%">{{ 'Đặt hàng' if req.status == 'done' else 'Ghi chú' }}</th><th style="width:{{ '12%' if can_act or can_edit else '18%' }}">Ảnh</th></tr></thead><tbody>
+{% for i in items %}<tr>{% if can_track %}<td class="pick-cell"><input type="checkbox" form="track" name="item" value="{{ i.id }}" aria-label="Chọn {{ i.name }}" {{ 'checked' if i.state not in flow.FINAL }}></td>{% endif %}<td class="code">{{ i.sap_code }}</td><td>{{ i.name }}</td><td class="num">{{ i.qty|sl }} {{ i.unit }}</td>
+<td class="stock-cell">{% if i.stock and i.stock.stock is not none %}<span class="{{ 'bad strong' if i.stock.stock <= 0 else 'strong' }}"><span class="only-small">Tồn </span>{{ i.stock.stock|so }} {{ i.stock.unit }}</span>{% if i.stock.bins %}<br><span class="small soft">{{ i.stock.bins }}</span>{% endif %}{% else %}<span class="soft wide">Chưa có số liệu</span>{% endif %}</td>
+<td class="soft">{% if req.status == 'done' %}<div class="strong" style="color:var(--ink)">{{ flow.TRACK[i.state] }}</div>{% if i.po %}<div>PR/PO {{ i.po }}</div>{% endif %}{% if i.eta and i.state == 'ordered' %}<div>Dự kiến về {{ i.eta|ngay }}</div>{% endif %}{% endif %}{% if i.note %}<div>{{ i.note }}</div>{% endif %}{% if i.unknown %}<div class="bad">Mã không có trong danh mục</div>{% elif i.is_new %}<div>Mã này lần đầu được dùng</div>{% endif %}
+{% for d in i.dup %}<div class="dup">Đang đặt ở {% if d.link %}<a href="{{ url_for('detail', req_id=d.id) }}">{{ d.text }}</a>{% else %}{{ d.text }}{% endif %}</div>{% endfor %}</td>
 <td class="pic-cell">{% if i.photos %}<div class="pics">{% for p in i.photos %}<a href="{{ url_for('photo', photo_id=p) }}" target="_blank"><img src="{{ url_for('photo', photo_id=p) }}" alt="Ảnh {{ loop.index }} của {{ i.name }}" loading="lazy"></a>{% endfor %}</div>{% endif %}</td></tr>{% endfor %}
 </tbody></table></section>
 {% if can_act %}
@@ -28,8 +30,15 @@
 <div class="sheet stack no-print"><h2>Phiếu cần bạn sửa</h2><p>Sửa xong và gửi lại, phiếu sẽ được duyệt lại từ {{ flow.label(flow.first_stage(user)) }}.</p><a class="btn main" href="{{ url_for('edit', req_id=req.id) }}">Sửa phiếu</a></div>
 {% endif %}
 </div>
+{% if can_track %}<form id="track" class="sheet stack no-print" method="post" action="{{ url_for('act', req_id=req.id) }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ req.version }}">
+<h2>Cập nhật đặt hàng</h2><p class="small soft">Áp dụng cho các dòng đang tick ở bảng trên. Người yêu cầu nhận mail khi đã đặt, khi hàng về hoặc khi không đặt.</p>
+<div class="head-grid"><div class="field" style="grid-column:span 3"><label for="st">Tình trạng mới</label><select id="st" name="state">{% for k, name in flow.TRACK.items() %}{% if k %}<option value="{{ k }}">{{ name }}</option>{% endif %}{% endfor %}</select></div>
+<div class="field" style="grid-column:span 3"><label for="po">Số PR/PO trong SAP</label><input id="po" name="po" type="text" maxlength="40" autocomplete="off"></div>
+<div class="field" style="grid-column:span 3"><label for="eta">Dự kiến về ngày</label><input id="eta" name="eta" type="date"></div>
+<div class="field" style="grid-column:span 3"><label for="tc">Ghi chú</label><input id="tc" name="comment" type="text" maxlength="500" autocomplete="off"></div></div>
+<div><button class="btn main" name="action" value="track">Lưu cập nhật</button></div></form>{% endif %}
 <section class="sheet stack"><h2>Lịch sử</h2><ul class="log">
-{% for e in events %}<li><span class="soft">{{ e.at|gio }}</span><span><b>{{ e.user_name }}</b> {% if e.action == 'submit' %}{{ 'gửi phiếu' if loop.last else 'gửi lại phiếu' }}{% elif e.action == 'approve' %}duyệt ({{ flow.label(e.from_stage) }}){% elif e.action == 'return' %}trả về {{ flow.label(e.to_stage) }}{% else %}hủy phiếu{% endif %}{% if e.comment %}: {{ e.comment }}{% endif %}</span></li>{% endfor %}
+{% for e in events %}<li><span class="soft">{{ e.at|gio }}</span><span><b>{{ e.user_name }}</b> {% if e.action == 'submit' %}{{ 'gửi phiếu' if loop.last else 'gửi lại phiếu' }}{% elif e.action == 'approve' %}{% if e.for_name %}duyệt thay {{ e.for_name }}{% else %}duyệt{% endif %} ({{ flow.label(e.from_stage) }}){% elif e.action == 'return' %}{{ 'thay ' ~ e.for_name ~ ' ' if e.for_name }}trả về {{ flow.label(e.to_stage) }}{% elif e.action == 'track' %}cập nhật{% else %}hủy phiếu{% endif %}{% if e.comment %}: {{ e.comment }}{% endif %}</span></li>{% endfor %}
 </ul></section>
 <section class="sheet no-print"><details><summary>Mail thông báo của phiếu này ({{ mails|length }})</summary><ul class="log" style="margin-top:8px">
 {% for m in mails %}<li><span class="soft">{{ m.created_at|gio }}</span><span>{{ m.to_name }}: {% if m.status == 'sent' %}đã gửi{% elif m.status == 'pending' %}{{ 'đang thử gửi lại' if m.attempts else 'đang gửi' }}{% elif m.status == 'held' %}<span class="bad">chưa gửi vì chưa bật gửi mail</span>{% else %}<span class="bad">gửi lỗi, quản trị cần kiểm tra</span>{% endif %}</span></li>{% endfor %}

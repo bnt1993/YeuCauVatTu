@@ -1,0 +1,14 @@
+{% extends 'base.html' %}
+{% block title %}Duyệt thay{% endblock %}
+{% block body %}
+<h1>Duyệt thay</h1><p>Khi vắng mặt, giao quyền duyệt cho người khác trong một khoảng ngày. Mail duyệt sẽ gửi cho người thay, lịch sử phiếu ghi rõ ai duyệt thay ai. Người chính vẫn duyệt được nếu cần.</p>
+<form class="sheet head-grid" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if is_admin %}<div class="field" style="grid-column:span 6"><label for="a">Người vắng mặt</label><select id="a" name="from_id"><option value="">Chọn người</option>{% for p in people %}<option value="{{ p.id }}" {{ 'selected' if f.get('from_id') == p.id|string or (not f and p.id == user.id) }}>{{ p.full_name }}, {{ flow.ROLES[p.role] }}{% if p.halls %} {{ p|phutrach }}{% endif %}</option>{% endfor %}</select></div>{% endif %}
+<div class="field" style="grid-column:span 6"><label for="b">Người duyệt thay</label><select id="b" name="to_id"><option value="">Chọn người</option>{% for p in people %}{% if is_admin or p.id != user.id %}<option value="{{ p.id }}" {{ 'selected' if f.get('to_id') == p.id|string }}>{{ p.full_name }}, {{ flow.ROLES[p.role] }}{% if p.halls %} {{ p|phutrach }}{% endif %}</option>{% endif %}{% endfor %}</select></div>
+<div class="field" style="grid-column:span 3"><label for="s">Từ ngày</label><input id="s" name="start" type="date" value="{{ f.get('start') or today }}" required></div>
+<div class="field" style="grid-column:span 3"><label for="e">Đến hết ngày</label><input id="e" name="end" type="date" value="{{ f.get('end', '') }}" required></div>
+<div style="grid-column:1/-1"><button class="btn main">Giao duyệt thay</button></div></form>
+{% if rows %}<section class="sheet scroll"><table style="min-width:680px"><thead><tr><th>Người vắng mặt</th><th>Người duyệt thay</th><th>Từ</th><th>Đến hết</th><th>Tình trạng</th><th></th></tr></thead><tbody>
+{% for d in rows %}{% set live = not d.cancelled and d.end_day >= today %}<tr><td>{{ d.from_name }}<br><span class="small soft">{{ flow.ROLES.get(d.from_role, '') }}</span></td><td>{{ d.to_name }}</td><td>{{ d.start_day|ngay }}</td><td>{{ d.end_day|ngay }}</td><td>{% if d.cancelled %}Đã kết thúc sớm{% elif d.end_day < today %}Đã hết hạn{% elif d.start_day > today %}Sắp tới{% else %}<b>Đang duyệt thay</b>{% endif %}</td>
+<td>{% if live and (is_admin or d.from_id == user.id) %}<form method="post" action="{{ url_for('end_delegation', d_id=d.id) }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn plain">Kết thúc</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></section>{% endif %}
+{% endblock %}

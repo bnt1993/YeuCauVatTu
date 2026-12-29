@@ -10,6 +10,7 @@ DATA = Path(os.environ.get("VATTU_DATA") or Path(__file__).resolve().parent / "d
 DB_FILE = DATA / "vattu.db"
 PHOTOS = DATA / "photos"
 DEFAULT_HALLS = "Hall 1: KS, VK, TOOLROOM"
+REMIND = {"remind_urgent": "4", "remind_normal": "24", "remind_from": "6", "remind_to": "22"}
 DEFAULT_LEVELS = "9, 12, 13, 14, 16"      # cấp bậc nhân viên
 VN = timezone(timedelta(hours=7))
 
@@ -45,7 +46,8 @@ CREATE TABLE IF NOT EXISTS requests(
   status TEXT NOT NULL DEFAULT 'open',
   version INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
-  stage_since TEXT NOT NULL);
+  stage_since TEXT NOT NULL,
+  last_remind TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_req ON requests(status, stage);
 CREATE TABLE IF NOT EXISTS items(
   id INTEGER PRIMARY KEY,
@@ -55,7 +57,10 @@ CREATE TABLE IF NOT EXISTS items(
   name TEXT NOT NULL,
   qty TEXT NOT NULL,
   unit TEXT NOT NULL,
-  note TEXT NOT NULL DEFAULT '');
+  note TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT '',            -- đặt hàng sau khi duyệt: '', ordered, arrived, delivered, dropped
+  po TEXT NOT NULL DEFAULT '',
+  eta TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_items_req ON items(request_id);
 CREATE INDEX IF NOT EXISTS ix_items_sap ON items(sap_code);
 CREATE TABLE IF NOT EXISTS photos(
@@ -73,8 +78,28 @@ CREATE TABLE IF NOT EXISTS events(
   from_stage INTEGER NOT NULL,
   to_stage INTEGER NOT NULL,
   comment TEXT NOT NULL DEFAULT '',
-  at TEXT NOT NULL);
+  at TEXT NOT NULL,
+  for_name TEXT NOT NULL DEFAULT '');        -- duyệt thay ai
 CREATE INDEX IF NOT EXISTS ix_ev ON events(request_id);
+CREATE TABLE IF NOT EXISTS delegations(
+  id INTEGER PRIMARY KEY,
+  from_id INTEGER NOT NULL REFERENCES users(id),
+  to_id INTEGER NOT NULL REFERENCES users(id),
+  start_day TEXT NOT NULL,
+  end_day TEXT NOT NULL,
+  cancelled INTEGER NOT NULL DEFAULT 0,
+  notified INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS materials(
+  code TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  stock REAL,                                -- trống = chưa biết tồn
+  bins TEXT NOT NULL DEFAULT '',
+  machines TEXT NOT NULL DEFAULT '',
+  search TEXT NOT NULL,
+  stock_at TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS mails(
   id INTEGER PRIMARY KEY,
   request_id INTEGER REFERENCES requests(id),
@@ -104,15 +129,30 @@ def connect():
     return con
 
 
+ADDED = [("requests", "last_remind"), ("items", "state"), ("items", "po"), ("items", "eta"), ("events", "for_name")]
+
+
 def migrate(con):
-    """Bản đầu tiên coi KS, VK, TOOLROOM là các hall; nay chúng là khu vực nằm trong Hall 1."""
+    """Nâng cấp dữ liệu của các bản trước, có sao lưu trước khi đổi."""
     cols = {r["name"] for r in con.execute("PRAGMA table_info(requests)")}
-    if not cols or "area" in cols:
+    if not cols:
+        return
+    missing = [(t, c) for t, c in ADDED if c not in {r["name"] for r in con.execute(f"PRAGMA table_info({t})")}]
+    if not missing:
         return
     (DATA / "backup").mkdir(exist_ok=True)
-    copy = sqlite3.connect(DATA / "backup" / "truoc-khi-nang-cap.db")
+    copy = sqlite3.connect(DATA / "backup" / f"truoc-khi-nang-cap-{now()[:10]}.db")
     con.backup(copy)
     copy.close()
+    if "area" not in cols:
+        _halls_from_v1(con)
+    with write(con):
+        for table, col in missing:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+
+
+def _halls_from_v1(con):
+    """Bản đầu tiên coi KS, VK, TOOLROOM là các hall; nay chúng là khu vực nằm trong Hall 1."""
     with write(con):
         old = [h for h in settings(con).get("halls", "").split("\n") if h] or ["KS", "VK", "TOOLROOM"]
         con.execute("ALTER TABLE requests ADD COLUMN area TEXT NOT NULL DEFAULT ''")
@@ -132,6 +172,7 @@ def init():
     con.executescript(SCHEMA)
     con.execute("INSERT OR IGNORE INTO settings VALUES('halls',?)", (DEFAULT_HALLS,))
     con.execute("INSERT OR IGNORE INTO settings VALUES('levels',?)", (DEFAULT_LEVELS,))
+    con.executemany("INSERT OR IGNORE INTO settings VALUES(?,?)", REMIND.items())
     con.close()
 
 

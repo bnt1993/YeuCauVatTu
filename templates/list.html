@@ -17,7 +17,7 @@
 <div class="small">{{ r.first_item }}{% if r.n_items > 1 %} và {{ r.n_items - 1 }} vật tư khác{% endif %}</div>
 {% if r.status == 'open' and r.last_action == 'return' %}<div class="small bad strong">{{ flow.label(r.last_from) }} trả về: {{ r.last_comment }}</div>{% endif %}</div>
 <div><div class="steps" aria-hidden="true">{% for s in range(5) %}<i class="{% if r.status == 'done' or s < r.stage %}ok{% elif r.status == 'open' and s == r.stage %}{{ 'back' if s == 0 else 'now' }}{% endif %}"></i>{% endfor %}</div>
-<div class="small">{% if r.status == 'done' %}Đã duyệt xong{% elif r.status == 'cancelled' %}Đã hủy{% elif r.stage == 0 %}Chờ người yêu cầu sửa{% else %}Chờ {{ flow.label(r.stage) }}{% endif %}</div></div>
+<div class="small">{% if r.status == 'done' %}{{ flow.track_label(r.states.split('|')) }}{% elif r.status == 'cancelled' %}Đã hủy{% elif r.stage == 0 %}Chờ người yêu cầu sửa{% else %}Chờ {{ flow.label(r.stage) }}{% endif %}</div></div>
 <div class="small"><div class="strong">Cần {{ r.needed_by|ngay }}</div>{% if r.status == 'open' %}<div class="soft">{{ r.stage_since|cho }}</div>{% endif %}</div>
 </a>
 {% else %}

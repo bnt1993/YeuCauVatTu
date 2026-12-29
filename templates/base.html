@@ -19,8 +19,12 @@
 <a href="{{ url_for('listing') }}" {% if here == 'listing' %}aria-current="page"{% endif %}>Phiếu của tôi{% if waiting %} ({{ waiting }} cần sửa){% endif %}</a>
 {% else %}
 {% if user.role %}<a href="{{ url_for('listing', loc='cho-toi') }}" {% if here == 'listing' and tab in (None, 'cho-toi') %}aria-current="page"{% endif %}>Chờ tôi duyệt ({{ waiting }})</a>{% endif %}
-<a href="{{ url_for('listing', loc='tat-ca') }}" {% if here == 'listing' and tab not in (None, 'cho-toi') %}aria-current="page"{% endif %}>Tất cả phiếu</a>
+<a href="{{ url_for('listing', loc='tat-ca') }}" {% if here == 'listing' and tab not in (None, 'cho-toi') and not (user.role == 'warehouse' and tab == 'dang-mua') %}aria-current="page"{% endif %}>Tất cả phiếu</a>
 {% endif %}
+{% if user.role == 'warehouse' %}<a href="{{ url_for('listing', loc='dang-mua') }}" {% if here == 'listing' and tab == 'dang-mua' %}aria-current="page"{% endif %}>Đặt hàng ({{ to_order }})</a>{% endif %}
+<a href="{{ url_for('materials') }}" {% if here == 'materials' %}aria-current="page"{% endif %}>Vật tư</a>
+{% if user.role in flow.CAN_DELEGATE or user.is_admin %}<a href="{{ url_for('delegation') }}" {% if here == 'delegation' %}aria-current="page"{% endif %}>Duyệt thay</a>{% endif %}
+{% if user.role in flow.APPROVER_ROLES or user.is_admin %}<a href="{{ url_for('report_page') }}" {% if here == 'report_page' %}aria-current="page"{% endif %}>Báo cáo</a>{% endif %}
 {% if user.is_admin %}
 <a href="{{ url_for('users') }}" {% if here in ('users', 'user_form', 'staff_import') %}aria-current="page"{% endif %}>Tài khoản</a>
 <a href="{{ url_for('config') }}" {% if here == 'config' %}aria-current="page"{% endif %}>Cài đặt</a>

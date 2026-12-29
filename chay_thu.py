@@ -7,6 +7,7 @@ os.environ.setdefault("VATTU_PORT", "8081")
 
 import app  # noqa: E402
 import db  # noqa: E402
+import stock  # noqa: E402
 from werkzeug.security import generate_password_hash  # noqa: E402
 
 PASSWORD = "thu12345"
@@ -29,6 +30,11 @@ if not con.execute("SELECT 1 FROM users").fetchone():
             con.execute("INSERT INTO users(username,full_name,email,role,halls,is_admin,pw_hash) VALUES(?,?,?,?,?,?,?)",
                         (username, name, f"{username}@example.com", role, halls, admin, pw))
         db.set_setting(con, "base_url", f"http://localhost:{app.PORT}")
+if not stock.has_catalog(con):
+    stock.save(con, {code: dict(name=name, unit=unit, stock=qty, bins=[b] if b else [], machines="") for code, name, unit, qty, b in [
+        ("10023451", "Vòng bi 6308-2RS", "PC", 12, "A-01-02"), ("10023460", "Vòng bi 6205-ZZ", "PC", 40, "A-01-03"),
+        ("10017820", "Phớt chặn dầu 40x62x10", "PC", 0, ""), ("10030994", "Mỡ bôi trơn chịu nhiệt", "KG", 8.5, "C-03-01"),
+        ("10041276", "Cảm biến tiệm cận M12", "PC", 3, "B-02-04")]}, True, True)
 con.close()
 print("\n  BAN CHAY THU. Mat khau chung: " + PASSWORD + "\n  Tai khoan: " + ", ".join(p[0] for p in PEOPLE))
 app.run("127.0.0.1")

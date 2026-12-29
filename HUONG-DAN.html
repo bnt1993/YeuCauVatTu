@@ -29,6 +29,19 @@
 <tr><td>Head of Maintenance</td><td>Duyệt cấp cuối cho mọi hall.</td></tr>
 <tr><td>Quản trị</td><td>Tài khoản, cài đặt, mail, xem và hủy mọi phiếu. Quyền này chỉ cấp trong từng tài khoản, không cấp qua file Excel.</td></tr></tbody></table>
 <p>Khi dùng cho Hall 2: vào <b>Cài đặt</b>, thêm một dòng <code>Hall 2: tên các khu vực</code>. File mẫu nhân viên khi đó có thêm cột Hall.</p></section>
+<section class="sheet stack"><h2>Khi vắng mặt: duyệt thay</h2>
+<p>Sup, Head of Hall và Head of Maintenance mở <b>Duyệt thay</b>, chọn người thay và khoảng ngày. Trong thời gian đó mail duyệt gửi cho người thay, lịch sử ghi rõ ai duyệt thay ai. Hết ngày thì quyền tự trả về. Quản trị giao thay được khi người đó nghỉ đột xuất.</p>
+<h2>Nhắc duyệt</h2><p>Phiếu gấp chờ quá 4 giờ và phiếu thường chờ quá 24 giờ sẽ được nhắc bằng mail, mỗi người một mail gom các phiếu, chỉ gửi từ 6 đến 22 giờ. Đổi các số này trong <b>Cài đặt</b>, ghi 0 để tắt.</p></section>
+<section class="sheet stack"><h2>Dành cho kho: đặt hàng, danh mục, tồn kho</h2>
+<ol><li>Phiếu duyệt đủ cấp nằm ở <b>Đặt hàng</b>. Mở phiếu, tick các dòng rồi cập nhật: Đã đặt hàng (kèm số PR/PO và ngày dự kiến), Hàng đã về, Đã giao, hoặc Không đặt kèm lý do. Người yêu cầu tự nhận mail.</li>
+<li>Mở <b>Vật tư</b> để tải file LX02 xuất từ SAP, hoặc nhờ quản trị nối thẳng với app Trung tâm Vật tư.</li>
+<li>Khi đã có danh mục, phần mềm gợi ý mã khi gõ, báo mã không có trong danh mục, và hiện tồn kho trên phiếu. Mã mới thật sự thì người yêu cầu tick “Vẫn đặt mã này”.</li></ol></section>
+<section class="sheet stack"><h2>Nối với app Trung tâm Vật tư</h2>
+<ol><li>Trên Máy chính của app kho, bật <b>Cho phép truy cập bằng trình duyệt (HTTP nội bộ)</b>.</li>
+<li>Tạo một tài khoản vai trò chỉ xem (viewer), để trống phạm vi để xem toàn kho. Đăng nhập một lần để đổi mật khẩu mặc định.</li>
+<li>Trong phần mềm đặt vật tư, mở <b>Cài đặt</b>, điền địa chỉ dạng <code>http://192.168.1.20:3000</code>, ID và mật khẩu của tài khoản đó.</li>
+<li>Mở <b>Vật tư</b>, bấm <b>Cập nhật ngay</b> để kiểm tra. Sau đó phần mềm tự lấy mỗi 15 phút. Mất kết nối thì giữ số cũ và báo lý do ở trang này.</li></ol>
+<p>Kết nối chỉ đọc, không thay đổi gì bên app kho. Số tồn là tồn tại Bin theo lần nhập LX02 gần nhất của app kho, chưa trừ các phiếu xuất đang giữ hàng.</p></section>
 <section class="sheet stack"><h2>Dành cho IT: gửi mail qua Microsoft 365</h2>
 <ol><li>Chuẩn bị một hộp thư để gửi, ví dụ hộp thư dùng chung cho kho.</li>
 <li>Trong Microsoft Entra admin center, mở App registrations, chọn New registration. Chép <b>Application (client) ID</b> và <b>Directory (tenant) ID</b>.</li>
@@ -42,6 +55,6 @@
 <li>Đường dẫn trong mail chỉ mở được khi máy hoặc điện thoại đang ở mạng công ty hoặc VPN.</li>
 <li>Kết nối nội bộ dùng http, chưa mã hóa. Không mở phần mềm ra internet. Nếu cần https, nhờ IT đặt sau máy chủ web của công ty.</li>
 <li>Toàn bộ dữ liệu và ảnh nằm trong thư mục <code>data</code>. Chép cả thư mục này sang nơi khác định kỳ. Phần mềm tự sao lưu dữ liệu mỗi ngày vào <code>data\backup</code>, nhưng bản này không gồm ảnh và vẫn nằm cùng máy.</li>
-<li>Thư mục <code>data</code> có chứa mật khẩu gửi mail. Chỉ cho người quản trị truy cập.</li>
+<li>Thư mục <code>data</code> có chứa mật khẩu gửi mail và mật khẩu nối app kho. Chỉ cho người quản trị truy cập.</li>
 <li>Mail lỗi được thử lại 5 lần trong hơn 4 giờ. Sau đó vào <b>Mail đã gửi</b> để xem lý do và gửi lại.</li></ul></section>
 </main></body></html>
