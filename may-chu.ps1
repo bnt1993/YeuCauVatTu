@@ -72,6 +72,12 @@ for ($i = 0; $i -lt 20; $i++) {
     Start-Sleep -Seconds 1
     if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
         Write-Host "Phan mem dang chay nen tai http://localhost:$port va se tu bat cung may chu."
+        Write-Host "May khac mo dia chi: http://${env:COMPUTERNAME}:$port"
+        if (Get-NetConnectionProfile -ErrorAction SilentlyContinue | Where-Object { $_.NetworkCategory -eq 'Public' }) {
+            Write-Host 'LUU Y: mang nay dang o che do Public nen may khac chua vao duoc.'
+            Write-Host 'Mo Settings, Network, chon mang dang dung va doi sang Private.'
+        }
+        Start-Process "http://localhost:$port" -ErrorAction SilentlyContinue
         exit 0
     }
 }

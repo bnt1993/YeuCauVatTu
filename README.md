@@ -18,7 +18,7 @@ Nhân viên yêu cầu → Nhân viên kho → Sup → Head of Hall → Head of 
 1. Tải mã nguồn (Code → Download ZIP), giải nén vào ổ đĩa, ví dụ `C:\DatVatTu`.
 2. Cài Python từ [python.org](https://www.python.org/downloads/), tick “Add python.exe to PATH”.
 3. Mở `CHAY-THU.bat` để thử với tài khoản mẫu, hoặc `CHAY-PHAN-MEM.bat` để chạy thật và tạo tài khoản quản trị.
-4. Chạy `TU-CHAY-CUNG-MAY-CHU.bat` bằng quyền administrator để phần mềm tự bật cùng máy chủ.
+4. Chạy `TU-CHAY-CUNG-MAY-CHU.bat` và chọn Yes để phần mềm tự bật cùng máy chủ.
 
 Hướng dẫn đầy đủ, gồm cả phần IT cấu hình mail Microsoft 365, nằm trong `HUONG-DAN.html`.
 

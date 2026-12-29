@@ -8,7 +8,7 @@
 <p>Nếu bạn dùng bản <code>.exe</code> thì không cần cài Python, bỏ qua các bước cài Python và tải thư viện bên dưới.</p>
 <ul><li><b>DatVatTu-ChayThu.exe</b> thay cho CHAY-THU.bat. Bấm đúp là chạy, có sẵn tài khoản mẫu.</li>
 <li><b>DatVatTu.exe</b> thay cho CHAY-PHAN-MEM.bat. Để file trong thư mục riêng như <code>C:\DatVatTu</code>, vì dữ liệu nằm trong thư mục <code>data</code> ngay cạnh file.</li>
-<li>TU-CHAY-CUNG-MAY-CHU.bat và TAT-TU-CHAY.bat dùng như bình thường, để cùng thư mục với DatVatTu.exe.</li>
+<li><b>Cài máy chủ:</b> chỉ cần bấm đúp TU-CHAY-CUNG-MAY-CHU.bat (để cùng thư mục với DatVatTu.exe), chọn Yes, rồi tạo tài khoản quản trị ở trang vừa mở. Không cần mở DatVatTu.exe trước.</li>
 <li>Windows có thể báo “Windows protected your PC” vì file chưa có chữ ký số. Chọn More info rồi Run anyway. Nếu máy công ty chặn hẳn, nhờ IT cho phép file này.</li></ul></section>
 <section class="sheet stack"><h2>Chạy thử trước</h2>
 <ol><li>Giải nén cả thư mục vào ổ đĩa, ví dụ <code>C:\DatVatTu</code>. Không chạy trực tiếp trong file zip.</li>
@@ -19,9 +19,9 @@
 <section class="sheet stack"><h2>Cài trên máy chủ Windows</h2>
 <ol><li>Giải nén vào <code>C:\DatVatTu</code> trên máy chủ và cài Python như trên. Nhờ IT giữ cố định địa chỉ IP của máy chủ.</li>
 <li>Mở <b>CHAY-PHAN-MEM.bat</b>. Trên chính máy chủ, trình duyệt mở trang tạo <b>tài khoản quản trị</b>. Tạo tài khoản này trước tiên.</li>
-<li>Đóng cửa sổ đen. Bấm chuột phải vào <b>TU-CHAY-CUNG-MAY-CHU.bat</b>, chọn Run as administrator. Từ đó phần mềm chạy nền và tự bật khi máy chủ khởi động, không cần ai đăng nhập Windows.</li>
-<li>Các máy khác mở <code>http://IP-máy-chủ:8080</code>.</li></ol>
-<p>Muốn tắt chế độ này, chạy <b>TAT-TU-CHAY.bat</b> bằng quyền administrator.</p></section>
+<li>Đóng cửa sổ đen. Bấm đúp <b>TU-CHAY-CUNG-MAY-CHU.bat</b> và chọn Yes khi Windows hỏi. Từ đó phần mềm chạy nền và tự bật khi máy chủ khởi động, không cần ai đăng nhập Windows.</li>
+<li>Các máy khác mở <code>http://TÊN-MÁY-CHỦ:8080</code>. Cửa sổ cài đặt ghi sẵn địa chỉ này. Nếu mạng không nhận tên máy thì dùng IP.</li></ol>
+<p>Muốn tắt chế độ này, bấm đúp <b>TAT-TU-CHAY.bat</b>.</p></section>
 <section class="sheet stack"><h2>Tạo tài khoản và phân quyền</h2>
 <ol><li>Đăng nhập tài khoản quản trị, mở <b>Tài khoản</b>, chọn <b>Tải danh sách nhân viên</b> và tải file mẫu.</li>
 <li>Điền ID, Họ và tên, Chức vụ, Level, Vai trò, Email rồi tải lên. Phần mềm cho xem trước, bấm lưu mới tạo tài khoản.</li>

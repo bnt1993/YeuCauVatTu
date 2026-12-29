@@ -86,9 +86,13 @@ jobs:
           $owner = (Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$id") -MethodName GetOwner).User
           "Chay bang tai khoan: $owner"
           if ($owner -ne 'LOCAL SERVICE' -or -not (Test-Path "$dir\data\vattu.db")) { throw 'Sai tai khoan hoac thu muc du lieu' }
-          # Cai lai lan nua khi dang chay, nhu luc cap nhat ban moi
-          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1"
-          if ($LASTEXITCODE -ne 0) { throw 'Khong cai lai duoc' }
+          # Cai lai lan nua khi dang chay, nhu luc cap nhat ban moi, qua dung file .bat
+          $log = cmd /c "`"$dir\TU-CHAY-CUNG-MAY-CHU.bat`" < nul" | Out-String
+          $log
+          if ($log -notmatch "http://${env:COMPUTERNAME}:8080") { throw 'Khong cai lai duoc' }
+          $code = try { (Invoke-WebRequest "http://${env:COMPUTERNAME}:8080/" -UseBasicParsing).StatusCode } catch { [int]$_.Exception.Response.StatusCode }
+          "Mo bang ten may: $code"      # 200 hoac 403 (chua tao quan tri) deu la da vao duoc phan mem
+          if ($code -notin 200, 403) { throw 'Khong mo duoc bang ten may' }
           powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1" -Remove
           if ($LASTEXITCODE -ne 0) { throw 'Khong tat duoc' }
           Start-Sleep 3

@@ -216,7 +216,7 @@ def setup():
                     abort(403)
                 con().execute("INSERT INTO users(username,full_name,is_admin,pw_hash) VALUES(?,?,1,?)",
                               (username, name, generate_password_hash(pw)))
-                db.set_setting(con(), "base_url", f"http://{lan_ip()}:{PORT}")
+                db.set_setting(con(), "base_url", f"http://{server_name()}:{PORT}")
             sign_in(con().execute("SELECT * FROM users LIMIT 1").fetchone())
             flash("Đã tạo tài khoản quản trị. Tiếp theo: thêm tài khoản cho các cấp duyệt.")
             return redirect(url_for("users"))
@@ -1197,6 +1197,12 @@ def lan_ip():
             return "127.0.0.1"
 
 
+def server_name():
+    """Tên máy để người khác mở phần mềm; tên có dấu thì dùng IP."""
+    name = socket.gethostname()
+    return name if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.\-]*", name) else lan_ip()
+
+
 def prepare():
     db.init()
     key = db.DATA / "secret.key"
@@ -1215,7 +1221,7 @@ def run(host="0.0.0.0"):
     jobs.start()
     print(f"\n  Phan mem dat vat tu dang chay.\n  May nay:   http://localhost:{PORT}")
     if host == "0.0.0.0":
-        print(f"  May khac:  http://{lan_ip()}:{PORT}")
+        print(f"  May khac:  http://{server_name()}:{PORT}  (hoac http://{lan_ip()}:{PORT})")
     print("  Giu cua so nay mo. Dong cua so la phan mem dung.\n", flush=True)
     serve(app, host=host, port=PORT, threads=12, max_request_body_size=app.config["MAX_CONTENT_LENGTH"])
 
