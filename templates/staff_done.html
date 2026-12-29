@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Đã tạo tài khoản{% endblock %}
+{% block body %}
+<h1>Đã tạo {{ created|length }} tài khoản</h1>
+<div class="notice warn">Tải file mật khẩu ngay. Mật khẩu chỉ hiện một lần ở trang này.</div>
+{% if updated %}<p>Đã cập nhật {{ updated }} tài khoản có sẵn, mật khẩu của họ giữ nguyên.</p>{% endif %}
+<div class="row"><a class="btn main" download="Mat-khau-tam.xlsx" href="{{ xlsx }}">Tải file mật khẩu tạm</a><a href="{{ url_for('users') }}">Về danh sách tài khoản</a></div>
+<p>Phát mật khẩu cho từng người. Lần đăng nhập đầu, mỗi người phải tự đổi. Phát xong thì xóa file này.</p>
+<section class="sheet scroll"><table><thead><tr><th>ID</th><th>Họ và tên</th><th>Mật khẩu tạm</th></tr></thead><tbody>{% for u, n, p in created %}<tr><td class="code">{{ u }}</td><td>{{ n }}</td><td class="code">{{ p }}</td></tr>{% endfor %}</tbody></table></section>
+{% endblock %}

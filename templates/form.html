@@ -1,0 +1,36 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Sửa ' ~ req.code if req else 'Tạo phiếu' }}{% endblock %}
+{% block body %}
+{% macro line(key, i) %}<div class="line" data-line><input type="hidden" name="row" value="{{ key }}">
+<div class="field"><label for="sap_{{ key }}">Mã SAP</label><input class="code" id="sap_{{ key }}" name="sap_{{ key }}" type="text" value="{{ i.sap_code }}" maxlength="40" autocomplete="off" autocapitalize="characters" data-sap></div>
+<div class="field"><label for="name_{{ key }}">Tên vật tư</label><input id="name_{{ key }}" name="name_{{ key }}" type="text" value="{{ i.name }}" maxlength="200" autocomplete="off"></div>
+<div class="field q"><label for="qty_{{ key }}">Số lượng</label><input id="qty_{{ key }}" name="qty_{{ key }}" type="text" inputmode="decimal" value="{{ i.qty|sl_nhap if i.qty else '' }}" autocomplete="off"></div>
+<div class="field u"><label for="unit_{{ key }}">Đơn vị</label><input id="unit_{{ key }}" name="unit_{{ key }}" type="text" value="{{ i.unit }}" maxlength="20" list="units"></div>
+<div class="field"><label for="note_{{ key }}">Ghi chú</label><input id="note_{{ key }}" name="note_{{ key }}" type="text" value="{{ i.note }}" maxlength="200" autocomplete="off"></div>
+<label class="btn slim pick">Thêm ảnh<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-pick></label>
+<button type="button" class="btn plain drop" data-drop>Bỏ dòng</button>
+<div class="pics">{% for p in i.photos or [] %}<div class="pic"><img src="{{ url_for('photo', photo_id=p) }}" alt=""><input type="hidden" name="keep_{{ key }}" value="{{ p }}"><button type="button" data-unpic>Bỏ ảnh</button></div>{% endfor %}</div></div>{% endmacro %}
+<h1>{{ 'Sửa phiếu ' ~ req.code if req else 'Tạo phiếu đặt vật tư' }}</h1>
+{% if req and reason %}<div class="notice error">{{ flow.label(reason.from_stage) }} trả về: {{ reason.comment }}</div>{% endif %}
+<form class="stack" style="gap:24px" method="post" enctype="multipart/form-data" data-request novalidate><input type="hidden" name="csrf" value="{{ csrf }}">
+{% if req %}<input type="hidden" name="version" value="{{ req.version }}">{% else %}<input type="hidden" name="submit_key" value="{{ key }}">{% endif %}
+<section class="sheet row between"><div style="flex:1 1 320px"><h2>Nhập từ Excel</h2><p class="small soft">Điền file mẫu rồi chọn file ở đây. Nội dung hiện xuống dưới để bạn kiểm tra và thêm ảnh trước khi gửi.</p></div>
+<div class="row" style="gap:12px"><a class="btn slim" href="{{ url_for('request_template') }}">Tải file mẫu</a><label class="btn slim pick">Chọn file Excel<input type="file" accept=".xlsx,.xlsm" data-excel></label></div>
+<div class="notice" style="flex:1 1 100%" role="status" data-imported hidden></div></section>
+<section class="sheet head-grid">
+<div class="field" style="grid-column:span 3"><label for="place">Khu vực</label><select id="place" name="place">{% if places|length > 1 and not req %}<option value="">Chọn khu vực</option>{% endif %}{% for k, p in places.items() %}<option value="{{ k }}" {{ 'selected' if req and req.hall == p[0] and req.area == p[1] }} data-first="{{ first[p[0]] }}">{{ p[1] }}{% if many %} ({{ p[0] }}){% endif %}</option>{% endfor %}</select></div>
+<div class="field" style="grid-column:span 6"><label for="machine">Mã máy (để trống nếu không dùng cho máy cụ thể)</label><input id="machine" name="machine" type="text" maxlength="60" value="{{ req.machine if req }}" list="machines" autocomplete="off"></div>
+<div class="field" style="grid-column:span 3"><label for="needed_by">Cần trước ngày</label><input id="needed_by" name="needed_by" type="date" value="{{ req.needed_by if req }}"></div>
+<div class="field" style="grid-column:span 9"><label for="purpose">Dùng để làm gì</label><input id="purpose" name="purpose" type="text" maxlength="200" value="{{ req.purpose if req }}" autocomplete="off"></div>
+<label class="check" style="grid-column:span 3"><input type="checkbox" name="urgent" value="1" {{ 'checked' if req and req.urgent }}>Gấp</label>
+</section>
+<section class="sheet stack"><div><h2>Vật tư cần đặt</h2><p class="small soft">Gõ mã SAP đã từng dùng thì tên và đơn vị tự điền. Có thể dán nhiều dòng từ Excel vào ô Mã SAP, theo thứ tự: mã, tên, số lượng, đơn vị, ghi chú.</p></div>
+<div class="stack" data-lines>{% for i in items %}{{ line(loop.index0, i) }}{% else %}{{ line(0, {}) }}{% endfor %}</div>
+<template data-line-template>{{ line('KEY', {}) }}</template>
+<div><button type="button" class="btn slim" data-add>Thêm dòng</button></div></section>
+<div class="notice error" role="alert" data-errors hidden><ul></ul></div>
+<div class="row"><button class="btn main" data-send>{{ 'Gửi lại' if req else 'Gửi' }} {{ flow.label(flow.first_stage(user)) }} duyệt</button><span class="small soft" data-who></span></div>
+</form>
+<datalist id="units">{% for x in ['cái', 'bộ', 'kg', 'm', 'lít', 'cuộn', 'hộp', 'thùng', 'đôi'] %}<option value="{{ x }}">{% endfor %}</datalist>
+<datalist id="machines">{% for m in machines %}<option value="{{ m }}">{% endfor %}</datalist>
+{% endblock %}

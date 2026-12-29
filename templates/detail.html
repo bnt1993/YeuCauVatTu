@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}{{ req.code }}{% endblock %}
+{% block body %}
+<div class="row between end"><div><h1>{{ req.purpose }}</h1>
+<p class="soft" style="margin-top:6px">{{ req.code }}, khu vực {{ req.area }} ({{ req.hall }}){% if req.machine %}, máy {{ req.machine }}{% endif %}, {{ req.requester_name }} yêu cầu ngày {{ req.created_at|ngay }}</p></div>
+<div class="row" style="gap:12px">{% if req.urgent %}<span class="tag">Gấp</span>{% endif %}<span class="strong">Cần trước {{ req.needed_by|ngay }}</span></div></div>
+{% if req.status == 'cancelled' %}<div class="notice error">Phiếu đã hủy{% if last.comment %}: {{ last.comment }}{% endif %}</div>
+{% elif req.status == 'open' and last.action == 'return' %}<div class="notice error">{{ flow.label(last.from_stage) }} trả về: {{ last.comment }}</div>{% endif %}
+<ol class="chain" aria-label="Các cấp duyệt">
+{% for c in chain %}<li class="{{ c.state }}"><div class="strong">{{ c.label }}</div>
+<div class="state">{% if c.state == 'sent' %}<span class="stamp">Đã gửi</span>{% elif c.state == 'ok' %}<span class="stamp">Đã duyệt</span>{% elif c.state == 'back' %}<span class="stamp">Trả về</span>{% elif c.state == 'skip' %}Kho tự lập phiếu{% elif c.state == 'now' %}{{ 'Đang chờ sửa' if loop.first else 'Đang chờ duyệt' }}{% elif req.status == 'open' %}Chưa đến lượt{% endif %}</div>
+<div><div class="strong">{{ c.name }}</div>{% if c.at %}<div>{{ 'Từ ' if c.state == 'now' }}{{ c.at|gio }}</div>{% endif %}</div></li>
+{% endfor %}</ol>
+<div class="cols {{ '' if can_act or can_edit else 'one' }}">
+<section class="sheet"><h2>{{ items|length }} vật tư</h2>
+<table class="goods"><thead><tr><th style="width:16%">Mã SAP</th><th>Tên vật tư</th><th class="num" style="width:15%">Số lượng</th><th style="width:24%">Ghi chú</th><th style="width:22%">Ảnh</th></tr></thead><tbody>
+{% for i in items %}<tr><td class="code">{{ i.sap_code }}</td><td>{{ i.name }}</td><td class="num">{{ i.qty|sl }} {{ i.unit }}</td>
+<td class="soft">{{ i.note }}{% if i.is_new %}{% if i.note %}<br>{% endif %}Mã này lần đầu được dùng{% endif %}</td>
+<td class="pic-cell">{% if i.photos %}<div class="pics">{% for p in i.photos %}<a href="{{ url_for('photo', photo_id=p) }}" target="_blank"><img src="{{ url_for('photo', photo_id=p) }}" alt="Ảnh {{ loop.index }} của {{ i.name }}" loading="lazy"></a>{% endfor %}</div>{% endif %}</td></tr>{% endfor %}
+</tbody></table></section>
+{% if can_act %}
+<form class="sheet stack no-print" method="post" action="{{ url_for('act', req_id=req.id) }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ req.version }}">
+<h2>Bạn duyệt phiếu này?</h2>
+<div class="field"><label for="comment">Ghi chú (bắt buộc khi trả về)</label><textarea id="comment" name="comment" rows="3" maxlength="500"></textarea></div>
+<button class="btn main" name="action" value="approve">{% if req.stage == flow.LAST %}Duyệt, hoàn tất phiếu{% else %}Duyệt, chuyển {{ flow.label(req.stage + 1) }}{% endif %}</button>
+<button class="btn danger" name="action" value="return" data-needs="comment">Trả về {{ flow.label(flow.back_stage(req)) }}</button></form>
+{% elif can_edit %}
+<div class="sheet stack no-print"><h2>Phiếu cần bạn sửa</h2><p>Sửa xong và gửi lại, phiếu sẽ được duyệt lại từ {{ flow.label(flow.first_stage(user)) }}.</p><a class="btn main" href="{{ url_for('edit', req_id=req.id) }}">Sửa phiếu</a></div>
+{% endif %}
+</div>
+<section class="sheet stack"><h2>Lịch sử</h2><ul class="log">
+{% for e in events %}<li><span class="soft">{{ e.at|gio }}</span><span><b>{{ e.user_name }}</b> {% if e.action == 'submit' %}{{ 'gửi phiếu' if loop.last else 'gửi lại phiếu' }}{% elif e.action == 'approve' %}duyệt ({{ flow.label(e.from_stage) }}){% elif e.action == 'return' %}trả về {{ flow.label(e.to_stage) }}{% else %}hủy phiếu{% endif %}{% if e.comment %}: {{ e.comment }}{% endif %}</span></li>{% endfor %}
+</ul></section>
+<section class="sheet no-print"><details><summary>Mail thông báo của phiếu này ({{ mails|length }})</summary><ul class="log" style="margin-top:8px">
+{% for m in mails %}<li><span class="soft">{{ m.created_at|gio }}</span><span>{{ m.to_name }}: {% if m.status == 'sent' %}đã gửi{% elif m.status == 'pending' %}{{ 'đang thử gửi lại' if m.attempts else 'đang gửi' }}{% elif m.status == 'held' %}<span class="bad">chưa gửi vì chưa bật gửi mail</span>{% else %}<span class="bad">gửi lỗi, quản trị cần kiểm tra</span>{% endif %}</span></li>{% endfor %}
+</ul></details></section>
+{% if can_cancel %}<section class="sheet no-print"><details><summary>Hủy phiếu này</summary>
+<form class="stack" method="post" action="{{ url_for('act', req_id=req.id) }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="version" value="{{ req.version }}">
+<p>Phiếu đã hủy không mở lại được. Muốn đặt lại phải tạo phiếu mới.</p>
+<div class="field"><label for="why">Lý do hủy</label><input id="why" name="comment" type="text" maxlength="500"></div>
+<div><button class="btn danger" name="action" value="cancel">Hủy phiếu</button></div></form></details></section>{% endif %}
+{% endblock %}

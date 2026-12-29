@@ -1,1 +1,36 @@
 # YeuCauVatTu
+
+Phần mềm web nội bộ để đặt vật tư theo mã SAP, duyệt nhiều cấp và gửi mail cho cấp tiếp theo.
+
+Nhân viên yêu cầu → Nhân viên kho → Sup → Head of Hall → Head of Maintenance
+
+- Mỗi lần duyệt, cấp tiếp theo nhận mail có đường dẫn mở thẳng phiếu. Trả về thì phiếu quay lại cấp ngay trước.
+- Lập phiếu bằng tay hoặc nhập từ file Excel mẫu, có mã máy và ảnh cho từng vật tư.
+- Tạo tài khoản hàng loạt từ file Excel: ID, Họ và tên, Chức vụ, Level, Vai trò, Email.
+- Phân quyền theo hall. Bắt đầu với Hall 1, gồm các khu vực KS, VK, TOOLROOM.
+
+## Cài trên Windows
+
+1. Tải mã nguồn (Code → Download ZIP), giải nén vào ổ đĩa, ví dụ `C:\DatVatTu`.
+2. Cài Python từ [python.org](https://www.python.org/downloads/), tick “Add python.exe to PATH”.
+3. Mở `CHAY-THU.bat` để thử với tài khoản mẫu, hoặc `CHAY-PHAN-MEM.bat` để chạy thật và tạo tài khoản quản trị.
+4. Chạy `TU-CHAY-CUNG-MAY-CHU.bat` bằng quyền administrator để phần mềm tự bật cùng máy chủ.
+
+Hướng dẫn đầy đủ, gồm cả phần IT cấu hình mail Microsoft 365, nằm trong `HUONG-DAN.html`.
+
+## Không đưa lên GitHub
+
+Thư mục `data` chứa phiếu, ảnh, tài khoản và mật khẩu gửi mail. Thư mục này đã được loại trừ trong `.gitignore`.
+
+## Các file chính
+
+| File | Nội dung |
+| --- | --- |
+| `app.py` | Các trang web và phân quyền |
+| `flow.py` | Quy trình duyệt và nội dung mail |
+| `mailer.py` | Gửi mail qua Microsoft Graph hoặc SMTP |
+| `excel.py` | File mẫu và đọc file Excel |
+| `db.py` | Cơ sở dữ liệu SQLite và sao lưu |
+| `may-chu.ps1` | Đăng ký chạy nền cùng Windows |
+
+Chạy kiểm tra: `pip install -r requirements.txt requests`, rồi `python tests/kiem_tra.py`.

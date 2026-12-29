@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}Cài đặt{% endblock %}
+{% block body %}
+<h1>Cài đặt</h1>
+<form class="stack" style="gap:24px" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="sheet stack"><h2>Chung</h2>
+<div class="field"><label for="bu">Địa chỉ phần mềm, dùng cho đường dẫn trong mail</label><input id="bu" name="base_url" type="text" value="{{ c.base_url }}"><span class="small soft">Mọi người phải mở được địa chỉ này. Nhờ IT giữ cố định IP của máy, hoặc dùng tên máy.</span></div>
+<div class="field"><label for="ha">Hall và khu vực</label><textarea id="ha" name="halls" rows="3">{{ c.halls }}</textarea><span class="small soft">Mỗi hall một dòng, dạng: Hall 1: KS, VK, TOOLROOM. Khi dùng cho hall 2, thêm một dòng ở đây rồi thêm Sup và Head của hall đó.</span></div>
+<div class="field"><label for="lv">Level nhân viên, cách nhau bằng dấu phẩy</label><input id="lv" name="levels" type="text" value="{{ c.levels }}"></div></section>
+<section class="sheet stack"><h2>Gửi mail</h2>
+<div class="field"><label for="mm">Cách gửi</label><select id="mm" name="mail_mode" data-mode><option value="off" {{ 'selected' if c.mail_mode in (none, 'off', '') }}>Chưa gửi mail</option><option value="graph" {{ 'selected' if c.mail_mode == 'graph' }}>Microsoft 365 (Microsoft Graph)</option><option value="smtp" {{ 'selected' if c.mail_mode == 'smtp' }}>Máy chủ SMTP</option></select></div>
+<div class="stack" data-show="graph smtp"><div class="field"><label for="mf">Hộp thư dùng để gửi</label><input id="mf" name="mail_from" type="email" value="{{ c.mail_from }}" autocomplete="off"></div></div>
+<div class="stack" data-show="graph"><p class="small soft">IT lấy ba giá trị này khi đăng ký ứng dụng trong Microsoft Entra. Các bước có trong file HUONG-DAN.</p>
+<div class="field"><label for="gt">Tenant ID</label><input id="gt" name="graph_tenant" type="text" value="{{ c.graph_tenant }}" autocomplete="off"></div>
+<div class="field"><label for="gc">Client ID</label><input id="gc" name="graph_client" type="text" value="{{ c.graph_client }}" autocomplete="off"></div>
+<div class="field"><label for="gs">Client secret{{ ' (đã lưu, để trống nếu không đổi)' if has.graph_secret }}</label><input id="gs" name="graph_secret" type="password" autocomplete="new-password"></div></div>
+<div class="stack" data-show="smtp"><p class="small soft">Microsoft 365 đã tắt mặc định kiểu gửi SMTP bằng mật khẩu. Cách này hợp với máy chủ mail nội bộ.</p>
+<div class="field"><label for="sh">Máy chủ</label><input id="sh" name="smtp_host" type="text" value="{{ c.smtp_host }}"></div>
+<div class="field"><label for="sp">Cổng</label><input id="sp" name="smtp_port" type="text" inputmode="numeric" value="{{ c.smtp_port or '587' }}"></div>
+<div class="field"><label for="ss">Mã hóa</label><select id="ss" name="smtp_security">{% for k, n in [('starttls', 'STARTTLS (cổng 587)'), ('ssl', 'SSL (cổng 465)'), ('none', 'Không mã hóa (relay nội bộ, cổng 25)')] %}<option value="{{ k }}" {{ 'selected' if c.smtp_security == k }}>{{ n }}</option>{% endfor %}</select></div>
+<div class="field"><label for="su">Tài khoản (để trống nếu máy chủ không yêu cầu)</label><input id="su" name="smtp_user" type="text" value="{{ c.smtp_user }}" autocomplete="off"></div>
+<div class="field"><label for="sw">Mật khẩu{{ ' (đã lưu, để trống nếu không đổi)' if has.smtp_pass }}</label><input id="sw" name="smtp_pass" type="password" autocomplete="new-password"></div></div></section>
+<div><button class="btn main">Lưu cài đặt</button></div></form>
+{% if c.mail_mode in ('graph', 'smtp') %}<form class="sheet stack" method="post" action="{{ url_for('test_mail') }}" data-once><input type="hidden" name="csrf" value="{{ csrf }}"><h2>Gửi thử</h2><div class="field"><label for="to">Gửi một mail thử tới</label><input id="to" name="to" type="email" value="{{ user.email }}" required></div><div><button class="btn">Gửi mail thử</button></div></form>{% endif %}
+{% endblock %}

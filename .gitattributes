@@ -1,0 +1,4 @@
+# Giữ nguyên xuống dòng kiểu Windows cho các file chạy trên Windows
+*.bat -text
+*.ps1 -text
+*.woff2 binary

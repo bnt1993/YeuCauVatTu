@@ -1,0 +1,12 @@
+{% extends 'base.html' %}
+{% block title %}Tải danh sách nhân viên{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block body %}
+<h1>Tải danh sách nhân viên</h1>
+{% if more %}<p class="bad strong">Còn {{ more }} dòng lỗi nữa. Sửa các dòng trên rồi tải lại. Chưa có gì được lưu.</p>{% elif errors %}<p class="strong">Sửa file rồi tải lại. Chưa có gì được lưu.</p>{% endif %}
+<section class="sheet stack"><h2>1. Điền file mẫu</h2><p>Các cột: ID, Họ và tên, Chức vụ, Level, Vai trò, Email. Người duyệt cần có email để nhận thông báo.</p><div><a class="btn" href="{{ url_for('staff_template') }}">Tải file mẫu</a></div></section>
+<form class="sheet stack" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf }}"><h2>2. Chọn file đã điền</h2>
+<div class="field"><label for="f">File Excel (.xlsx)</label><input id="f" type="file" name="file" accept=".xlsx,.xlsm" required style="padding:10px 0"></div>
+<p class="small soft">Bước sau sẽ cho xem trước, chưa lưu ngay.</p><div><button class="btn main">Xem trước</button></div></form>
+<p><a href="{{ url_for('users') }}">Quay lại danh sách tài khoản</a></p>
+{% endblock %}

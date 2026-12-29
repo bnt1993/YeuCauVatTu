@@ -1,0 +1,10 @@
+{% extends 'base.html' %}
+{% block title %}Tài khoản{% endblock %}
+{% block body %}
+<div class="row between"><h1>Tài khoản</h1><div class="row" style="gap:12px"><a class="btn" href="{{ url_for('user_form') }}">Thêm một người</a><a class="btn main" href="{{ url_for('staff_import') }}">Tải danh sách nhân viên</a></div></div>
+{% if missing %}<div class="notice warn">Chưa đủ người duyệt nên nhân viên chưa gửi được phiếu. Còn thiếu: {{ missing|join(', ') }}.</div>{% endif %}
+{% if no_mail %}<div class="notice warn">Người duyệt chưa có mail nên không nhận được thông báo: {{ no_mail|join(', ') }}.</div>{% endif %}
+<section class="sheet scroll"><table style="min-width:960px"><thead><tr><th style="width:11%">ID</th><th>Họ và tên</th><th>Chức vụ</th><th style="width:7%">Level</th><th>Vai trò</th><th>Phụ trách</th><th>Mail</th><th style="width:5%"></th></tr></thead><tbody>
+{% for u in rows %}<tr><td class="code">{{ u.username }}</td><td class="strong">{{ u.full_name }}{% if not u.active %} <span class="bad small">(đã khóa)</span>{% endif %}</td><td>{{ u.title }}</td><td>{{ u.level }}</td><td>{{ flow.ROLES.get(u.role, '') }}{% if u.is_admin %}{{ ', ' if u.role }}Quản trị{% endif %}</td><td>{{ u|phutrach if u.role }}</td><td>{{ u.email }}</td><td><a href="{{ url_for('user_form', uid=u.id) }}" aria-label="Sửa {{ u.full_name }}">Sửa</a></td></tr>{% endfor %}
+</tbody></table></section>
+{% endblock %}

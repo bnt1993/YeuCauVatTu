@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Hướng dẫn phần mềm đặt vật tư</title>
+<link rel="stylesheet" href="static/app.css">
+<style>main{max-width:820px}ol,ul{margin:0;padding-left:22px;display:grid;gap:8px}h2{margin-bottom:4px}code{background:#e9edf0;padding:1px 6px;overflow-wrap:anywhere}</style></head>
+<body><main>
+<h1>Hướng dẫn phần mềm đặt vật tư</h1>
+<section class="sheet stack"><h2>Chạy thử trước</h2>
+<ol><li>Giải nén cả thư mục vào ổ đĩa, ví dụ <code>C:\DatVatTu</code>. Không chạy trực tiếp trong file zip.</li>
+<li>Nếu máy chưa có Python, tải tại <a href="https://www.python.org/downloads/">python.org/downloads</a> và tick “Add python.exe to PATH” khi cài.</li>
+<li>Mở <b>CHAY-THU.bat</b>. Lần đầu cần internet để tải thư viện. Trình duyệt tự mở <code>http://localhost:8081</code>.</li>
+<li>Đăng nhập bằng tài khoản mẫu, mật khẩu chung <code>thu12345</code>: <code>nhanvien</code>, <code>kho</code>, <code>sup-ca-1</code>, <code>sup-ca-2</code>, <code>head-hall-1</code>, <code>head-bt</code>, <code>admin</code>.</li></ol>
+<p>Bản chạy thử dùng dữ liệu riêng, chỉ mở được trên chính máy đó và không gửi mail.</p></section>
+<section class="sheet stack"><h2>Cài trên máy chủ Windows</h2>
+<ol><li>Giải nén vào <code>C:\DatVatTu</code> trên máy chủ và cài Python như trên. Nhờ IT giữ cố định địa chỉ IP của máy chủ.</li>
+<li>Mở <b>CHAY-PHAN-MEM.bat</b>. Trên chính máy chủ, trình duyệt mở trang tạo <b>tài khoản quản trị</b>. Tạo tài khoản này trước tiên.</li>
+<li>Đóng cửa sổ đen. Bấm chuột phải vào <b>TU-CHAY-CUNG-MAY-CHU.bat</b>, chọn Run as administrator. Từ đó phần mềm chạy nền và tự bật khi máy chủ khởi động, không cần ai đăng nhập Windows.</li>
+<li>Các máy khác mở <code>http://IP-máy-chủ:8080</code>.</li></ol>
+<p>Muốn tắt chế độ này, chạy <b>TAT-TU-CHAY.bat</b> bằng quyền administrator.</p></section>
+<section class="sheet stack"><h2>Tạo tài khoản và phân quyền</h2>
+<ol><li>Đăng nhập tài khoản quản trị, mở <b>Tài khoản</b>, chọn <b>Tải danh sách nhân viên</b> và tải file mẫu.</li>
+<li>Điền ID, Họ và tên, Chức vụ, Level, Vai trò, Email rồi tải lên. Phần mềm cho xem trước, bấm lưu mới tạo tài khoản.</li>
+<li>Level là cấp bậc nhân viên (9, 12, 13, 14, 16), chỉ để tra cứu, không ảnh hưởng quyền duyệt. Đổi danh sách level trong <b>Cài đặt</b>.</li>
+<li>Tải ngay file mật khẩu tạm và phát cho từng người. ID là tên đăng nhập. Lần đầu mỗi người phải tự đổi mật khẩu.</li>
+<li>Khi có người mới hoặc đổi chức vụ, tải file lên lại. ID đã có thì chỉ cập nhật thông tin. Người nghỉ việc: mở tài khoản, bỏ tick “Được đăng nhập”.</li></ol>
+<table><thead><tr><th style="width:32%">Vai trò</th><th>Được làm gì</th></tr></thead><tbody>
+<tr><td>Nhân viên yêu cầu</td><td>Lập phiếu, nhập phiếu từ Excel, sửa phiếu bị trả về. Chỉ thấy phiếu của mình.</td></tr>
+<tr><td>Nhân viên kho</td><td>Duyệt cấp đầu. Cũng lập phiếu và nhập Excel được; phiếu do kho lập đi thẳng tới Sup.</td></tr>
+<tr><td>Sup, Head of Hall</td><td>Duyệt phiếu của hall mình. Hai Sup hai ca cùng nhận mail, ai duyệt trước thì phiếu đi tiếp.</td></tr>
+<tr><td>Head of Maintenance</td><td>Duyệt cấp cuối cho mọi hall.</td></tr>
+<tr><td>Quản trị</td><td>Tài khoản, cài đặt, mail, xem và hủy mọi phiếu. Quyền này chỉ cấp trong từng tài khoản, không cấp qua file Excel.</td></tr></tbody></table>
+<p>Khi dùng cho Hall 2: vào <b>Cài đặt</b>, thêm một dòng <code>Hall 2: tên các khu vực</code>. File mẫu nhân viên khi đó có thêm cột Hall.</p></section>
+<section class="sheet stack"><h2>Dành cho IT: gửi mail qua Microsoft 365</h2>
+<ol><li>Chuẩn bị một hộp thư để gửi, ví dụ hộp thư dùng chung cho kho.</li>
+<li>Trong Microsoft Entra admin center, mở App registrations, chọn New registration. Chép <b>Application (client) ID</b> và <b>Directory (tenant) ID</b>.</li>
+<li>Mở API permissions, thêm Microsoft Graph, loại <b>Application permissions</b>, quyền <b>Mail.Send</b>, rồi bấm Grant admin consent.</li>
+<li>Mở Certificates &amp; secrets, tạo client secret và chép ngay cột <b>Value</b>. Ghi lại ngày hết hạn, vì hết hạn thì mail ngừng gửi.</li>
+<li>Điền các giá trị vào trang Cài đặt của phần mềm, lưu, rồi bấm <b>Gửi mail thử</b>.</li></ol>
+<p>Quyền Mail.Send ở bước 3 cho phép ứng dụng gửi từ mọi hộp thư trong công ty. Nên giới hạn về đúng một hộp thư bằng <a href="https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac">RBAC for Applications của Exchange Online</a>. Khi dùng cách đó thì không cấp Mail.Send trong Entra nữa, vì hai quyền cộng dồn.</p>
+<p>Máy chủ cần truy cập được <code>login.microsoftonline.com</code> và <code>graph.microsoft.com</code>.</p></section>
+<section class="sheet stack"><h2>Cần biết khi vận hành</h2>
+<ul><li>Cập nhật bản mới: chạy TAT-TU-CHAY.bat, chép đè các file mới lên thư mục cũ, giữ nguyên thư mục <code>data</code>, rồi chạy lại từ bước 2 của phần cài máy chủ.</li>
+<li>Đường dẫn trong mail chỉ mở được khi máy hoặc điện thoại đang ở mạng công ty hoặc VPN.</li>
+<li>Kết nối nội bộ dùng http, chưa mã hóa. Không mở phần mềm ra internet. Nếu cần https, nhờ IT đặt sau máy chủ web của công ty.</li>
+<li>Toàn bộ dữ liệu và ảnh nằm trong thư mục <code>data</code>. Chép cả thư mục này sang nơi khác định kỳ. Phần mềm tự sao lưu dữ liệu mỗi ngày vào <code>data\backup</code>, nhưng bản này không gồm ảnh và vẫn nằm cùng máy.</li>
+<li>Thư mục <code>data</code> có chứa mật khẩu gửi mail. Chỉ cho người quản trị truy cập.</li>
+<li>Mail lỗi được thử lại 5 lần trong hơn 4 giờ. Sau đó vào <b>Mail đã gửi</b> để xem lý do và gửi lại.</li></ul></section>
+</main></body></html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} | Đặt vật tư</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+<link rel="icon" href="{{ url_for('static', filename='icon.svg') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+{% if user and not user.must_change %}
+<header class="top"><div class="top-in">
+<a class="brand" href="{{ url_for('home') }}">Đặt vật tư</a>
+{% set here = request.endpoint %}{% set tab = request.args.get('loc') %}
+<nav aria-label="Trang chính">
+{% if user.role in flow.CREATORS %}<a href="{{ url_for('new') }}" {% if here == 'new' %}aria-current="page"{% endif %}>Tạo phiếu</a>{% endif %}
+{% if user.role == 'requester' %}
+<a href="{{ url_for('listing') }}" {% if here == 'listing' %}aria-current="page"{% endif %}>Phiếu của tôi{% if waiting %} ({{ waiting }} cần sửa){% endif %}</a>
+{% else %}
+{% if user.role %}<a href="{{ url_for('listing', loc='cho-toi') }}" {% if here == 'listing' and tab in (None, 'cho-toi') %}aria-current="page"{% endif %}>Chờ tôi duyệt ({{ waiting }})</a>{% endif %}
+<a href="{{ url_for('listing', loc='tat-ca') }}" {% if here == 'listing' and tab not in (None, 'cho-toi') %}aria-current="page"{% endif %}>Tất cả phiếu</a>
+{% endif %}
+{% if user.is_admin %}
+<a href="{{ url_for('users') }}" {% if here in ('users', 'user_form', 'staff_import') %}aria-current="page"{% endif %}>Tài khoản</a>
+<a href="{{ url_for('config') }}" {% if here == 'config' %}aria-current="page"{% endif %}>Cài đặt</a>
+<a href="{{ url_for('mails') }}" {% if here == 'mails' %}aria-current="page"{% endif %}>Mail đã gửi</a>
+{% endif %}
+</nav>
+<div class="me"><span class="who">{{ user.full_name }}, {{ flow.ROLES.get(user.role, 'Quản trị') }}</span>
+<a href="{{ url_for('password') }}">Đổi mật khẩu</a>
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng xuất</button></form></div>
+</div></header>
+{% endif %}
+<main class="{% block width %}{% endblock %}">
+{% if mail_warning and not user.must_change %}<div class="notice warn row between"><span>{{ mail_warning }}</span><a href="{{ url_for('config' if 'Chưa' in mail_warning else 'mails') }}">Xử lý</a></div>{% endif %}
+{% for kind, msg in get_flashed_messages(with_categories=true) %}<div class="notice {{ 'error' if kind == 'error' }}" role="status">{{ msg }}</div>{% endfor %}
+{% if errors %}<div class="notice error" role="alert"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+{% block body %}{% endblock %}
+</main>
+</body>
+</html>

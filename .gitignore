@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+# Dữ liệu thật, ảnh và mật khẩu gửi mail: không bao giờ đưa lên GitHub
+data/
+data-mau/
+*.db
+*.log
+Mat-khau-tam*.xlsx

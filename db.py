@@ -1,0 +1,205 @@
+"""Cơ sở dữ liệu SQLite: bảng, kết nối, cài đặt, sao lưu."""
+import os
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+DATA = Path(os.environ.get("VATTU_DATA") or Path(__file__).resolve().parent / "data")
+DB_FILE = DATA / "vattu.db"
+PHOTOS = DATA / "photos"
+DEFAULT_HALLS = "Hall 1: KS, VK, TOOLROOM"
+DEFAULT_LEVELS = "9, 12, 13, 14, 16"      # cấp bậc nhân viên
+VN = timezone(timedelta(hours=7))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS users(
+  id INTEGER PRIMARY KEY,
+  username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL DEFAULT '',
+  role TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  level TEXT NOT NULL DEFAULT '',
+  halls TEXT NOT NULL DEFAULT '',   -- '|Hall 1|'; để trống = mọi hall
+  is_admin INTEGER NOT NULL DEFAULT 0,
+  active INTEGER NOT NULL DEFAULT 1,
+  pw_hash TEXT NOT NULL,
+  must_change INTEGER NOT NULL DEFAULT 0,
+  session_ver INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS requests(
+  id INTEGER PRIMARY KEY,
+  code TEXT NOT NULL UNIQUE,
+  submit_key TEXT NOT NULL UNIQUE,
+  requester_id INTEGER NOT NULL REFERENCES users(id),
+  hall TEXT NOT NULL,
+  area TEXT NOT NULL DEFAULT '',
+  first_stage INTEGER NOT NULL DEFAULT 1,   -- nhân viên kho lập phiếu thì bắt đầu từ Sup (2)
+  machine TEXT NOT NULL DEFAULT '',
+  purpose TEXT NOT NULL,
+  needed_by TEXT NOT NULL,
+  urgent INTEGER NOT NULL DEFAULT 0,
+  stage INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'open',
+  version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL,
+  stage_since TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_req ON requests(status, stage);
+CREATE TABLE IF NOT EXISTS items(
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES requests(id),
+  pos INTEGER NOT NULL,
+  sap_code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  qty TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_items_req ON items(request_id);
+CREATE INDEX IF NOT EXISTS ix_items_sap ON items(sap_code);
+CREATE TABLE IF NOT EXISTS photos(
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES requests(id),
+  item_id INTEGER REFERENCES items(id),
+  filename TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_photo ON photos(request_id);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER NOT NULL REFERENCES requests(id),
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  user_name TEXT NOT NULL,
+  action TEXT NOT NULL,
+  from_stage INTEGER NOT NULL,
+  to_stage INTEGER NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS ix_ev ON events(request_id);
+CREATE TABLE IF NOT EXISTS mails(
+  id INTEGER PRIMARY KEY,
+  request_id INTEGER REFERENCES requests(id),
+  to_name TEXT NOT NULL,
+  to_addr TEXT NOT NULL,
+  subject TEXT NOT NULL,
+  html TEXT NOT NULL,
+  status TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  next_try TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  sent_at TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_mail ON mails(status, next_try);
+"""
+
+
+def now():
+    """Giờ Việt Nam, dạng chữ so sánh được."""
+    return datetime.now(VN).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def connect():
+    con = sqlite3.connect(DB_FILE, timeout=15, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+def migrate(con):
+    """Bản đầu tiên coi KS, VK, TOOLROOM là các hall; nay chúng là khu vực nằm trong Hall 1."""
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(requests)")}
+    if not cols or "area" in cols:
+        return
+    (DATA / "backup").mkdir(exist_ok=True)
+    copy = sqlite3.connect(DATA / "backup" / "truoc-khi-nang-cap.db")
+    con.backup(copy)
+    copy.close()
+    with write(con):
+        old = [h for h in settings(con).get("halls", "").split("\n") if h] or ["KS", "VK", "TOOLROOM"]
+        con.execute("ALTER TABLE requests ADD COLUMN area TEXT NOT NULL DEFAULT ''")
+        con.execute("ALTER TABLE requests ADD COLUMN first_stage INTEGER NOT NULL DEFAULT 1")
+        con.execute("ALTER TABLE users ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+        con.execute("ALTER TABLE users ADD COLUMN level TEXT NOT NULL DEFAULT ''")
+        con.execute("UPDATE requests SET area=hall, hall='Hall 1'")
+        con.execute("UPDATE users SET halls='|Hall 1|' WHERE halls<>''")
+        set_setting(con, "halls", "Hall 1: " + ", ".join(old))
+
+
+def init():
+    PHOTOS.mkdir(parents=True, exist_ok=True)
+    con = connect()
+    con.execute("PRAGMA journal_mode=WAL")
+    migrate(con)
+    con.executescript(SCHEMA)
+    con.execute("INSERT OR IGNORE INTO settings VALUES('halls',?)", (DEFAULT_HALLS,))
+    con.execute("INSERT OR IGNORE INTO settings VALUES('levels',?)", (DEFAULT_LEVELS,))
+    con.close()
+
+
+@contextmanager
+def write(con):
+    """Giao dịch ghi: lỗi ở giữa thì không lưu gì cả."""
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        yield con
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    con.execute("COMMIT")
+
+
+def settings(con):
+    return {r["key"]: r["value"] for r in con.execute("SELECT key, value FROM settings")}
+
+
+def set_setting(con, key, value):
+    con.execute("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                (key, value))
+
+
+def parse_halls(text):
+    """'Hall 1: KS, VK' mỗi dòng một hall -> {'Hall 1': ['KS', 'VK']}. Sai dạng thì báo ValueError."""
+    out = {}
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        name, _, areas = line.partition(":")
+        name = " ".join(name.split())
+        areas = list(dict.fromkeys(" ".join(a.split()) for a in areas.split(",") if a.strip()))
+        if not name or not areas or name in out or any(len(x) > 40 or re.search(r'[|"]', x) for x in [name] + areas):
+            raise ValueError(line)
+        out[name] = areas
+    if not out:
+        raise ValueError(text)
+    return out
+
+
+def halls(con):
+    return parse_halls(settings(con)["halls"])
+
+
+def parse_levels(text):
+    return list(dict.fromkeys(" ".join(x.split()) for x in text.split(",") if x.strip()))
+
+
+def levels(con):
+    return parse_levels(settings(con)["levels"])
+
+
+def daily_backup(keep=30):
+    """Mỗi ngày một bản sao trong data/backup, giữ 30 bản gần nhất."""
+    folder = DATA / "backup"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"vattu-{now()[:10]}.db"
+    if target.exists():
+        return
+    tmp = target.with_suffix(".tmp")
+    tmp.unlink(missing_ok=True)
+    src, dst = connect(), sqlite3.connect(tmp)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    tmp.replace(target)
+    for old in sorted(folder.glob("vattu-*.db"))[:-keep]:
+        old.unlink()

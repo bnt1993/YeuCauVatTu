@@ -1,0 +1,19 @@
+{% extends 'base.html' %}
+{% block title %}{{ 'Sửa tài khoản' if old else 'Thêm tài khoản' }}{% endblock %}
+{% block width %}narrow{% endblock %}
+{% block body %}
+<h1>{{ old.full_name if old else 'Thêm tài khoản' }}</h1>
+<form class="sheet stack" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
+<div class="field"><label for="n">Họ tên</label><input id="n" name="full_name" type="text" value="{{ u.full_name }}" required></div>
+<div class="field"><label for="un">ID đăng nhập</label><input id="un" name="username" type="text" value="{{ u.username }}" autocapitalize="none" autocomplete="off" required></div>
+<div class="field"><label for="ti">Chức vụ</label><input id="ti" name="title" type="text" value="{{ u.title }}"></div>
+<div class="field"><label for="le">Level</label><select id="le" name="level"><option value="">Chưa có</option>{% for x in levels %}<option {{ 'selected' if x == u.level }}>{{ x }}</option>{% endfor %}{% if u.level and u.level not in levels %}<option selected>{{ u.level }}</option>{% endif %}</select></div>
+<div class="field"><label for="em">Mail nhận thông báo</label><input id="em" name="email" type="email" value="{{ u.email }}" autocomplete="off"></div>
+<div class="field"><label for="ro">Vai trò trong quy trình</label><select id="ro" name="role" data-role>{% for k, name in flow.STAGES %}<option value="{{ k }}" {{ 'selected' if u.role == k }}>{{ name }}</option>{% endfor %}<option value="" {{ 'selected' if not u.role }}>Không tham gia, chỉ quản trị</option></select></div>
+{% if halls|length > 1 %}<fieldset data-halls><legend>Hall</legend><div class="row">{% for h in halls %}<label class="check"><input type="checkbox" name="halls" value="{{ h }}" {{ 'checked' if h in picked }}>{{ h }}</label>{% endfor %}</div>
+<p class="small soft">Sup và Head of Hall chỉ nhận phiếu của hall được chọn. Hai Sup hai ca thì tạo hai tài khoản cùng hall.</p></fieldset>{% endif %}
+<label class="check"><input type="checkbox" name="is_admin" value="1" {{ 'checked' if u.is_admin }}>Có quyền quản trị phần mềm</label>
+{% if old %}<label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if u.active }}>Được đăng nhập</label>{% endif %}
+<div class="row"><button class="btn main">{{ 'Lưu tài khoản' if old else 'Tạo tài khoản' }}</button><a href="{{ url_for('users') }}">Quay lại</a></div></form>
+{% if old and old.id != user.id %}<form class="sheet stack" method="post" action="{{ url_for('reset_password', uid=old.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><h2>Quên mật khẩu</h2><p>Mật khẩu cũ sẽ hết hiệu lực và người này bị đăng xuất ở mọi máy.</p><div><button class="btn">Cấp mật khẩu mới</button></div></form>{% endif %}
+{% endblock %}
