@@ -6,17 +6,27 @@ $port = 8080
 $dir = $PSScriptRoot
 $service = '*S-1-5-19'      # LOCAL SERVICE, tai khoan it quyen co san cua Windows
 
+$exe = Join-Path $dir 'DatVatTu.exe'      # ban dong goi, khong can Python
 if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
     Stop-ScheduledTask -TaskName $name
     Unregister-ScheduledTask -TaskName $name -Confirm:$false
+    # File .exe chay thanh hai tien trinh, Windows chi dung tien trinh dau.
+    Get-Process | Where-Object { $_.Path -eq $exe } | Stop-Process -Force -ErrorAction SilentlyContinue
+    for ($i = 0; $i -lt 10; $i++) {
+        if (-not (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)) { break }
+        Start-Sleep -Seconds 1
+    }
 }
 Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 if ($Remove) {
+    if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
+        Write-Host "Da tat tu chay, nhung cong $port van dang duoc dung. Neu cua so den con mo thi dong lai."
+        exit 1
+    }
     Write-Host 'Da tat che do tu chay. Du lieu van con nguyen trong thu muc data.'
     exit 0
 }
 
-$exe = Join-Path $dir 'DatVatTu.exe'      # ban dong goi, khong can Python
 $packed = Test-Path $exe
 $python = Join-Path $dir '.venv\Scripts\python.exe'
 if (-not $packed -and -not (Test-Path $python)) {

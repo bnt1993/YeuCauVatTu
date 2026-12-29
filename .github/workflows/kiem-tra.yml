@@ -50,6 +50,7 @@ jobs:
           Get-NetFirewallRule -DisplayName DatVatTu | Select-Object DisplayName, Enabled, Profile
           powershell -NoProfile -ExecutionPolicy Bypass -File .\may-chu.ps1 -Remove
           if ($LASTEXITCODE -ne 0 -or (Get-ScheduledTask DatVatTu -ErrorAction SilentlyContinue)) { throw 'Khong tat duoc' }
+          if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) { throw 'Tat roi ma van chay' }
       - name: Đóng gói .exe
         run: |
           pip install pyinstaller
@@ -85,7 +86,11 @@ jobs:
           $owner = (Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$id") -MethodName GetOwner).User
           "Chay bang tai khoan: $owner"
           if ($owner -ne 'LOCAL SERVICE' -or -not (Test-Path "$dir\data\vattu.db")) { throw 'Sai tai khoan hoac thu muc du lieu' }
+          # Cai lai lan nua khi dang chay, nhu luc cap nhat ban moi
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1"
+          if ($LASTEXITCODE -ne 0) { throw 'Khong cai lai duoc' }
           powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1" -Remove
+          if ($LASTEXITCODE -ne 0) { throw 'Khong tat duoc' }
           Start-Sleep 3
           if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) { throw 'Tat roi ma van chay' }
           "Da tat han"
