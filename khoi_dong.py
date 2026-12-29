@@ -146,7 +146,7 @@ def open_window(port):
     url = f"http://localhost:{port}/"
     path = edge() if WINDOWS else None
     if path:
-        subprocess.Popen([path, f"--app={url}", "--window-size=1320,880"], cwd=os.environ.get("SystemRoot"))
+        subprocess.Popen([path, f"--app={url}", "--window-size=1320,880", "--no-first-run"], cwd=os.environ.get("SystemRoot"))
     else:
         webbrowser.open(url)
 

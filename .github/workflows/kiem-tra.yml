@@ -61,7 +61,7 @@ jobs:
           $env:VATTU_EXE = "$PWD\dist\DatVatTu\DatVatTu.exe"
           python tests/kiem_tra.py
       - name: Bấm đúp .exe như người dùng, rồi chạy nền như dịch vụ
-        shell: powershell
+        shell: pwsh
         run: |
           function Test-Web($port) {
             for ($i = 0; $i -lt 60; $i++) {
@@ -75,7 +75,8 @@ jobs:
           New-Item -ItemType Directory $dir | Out-Null
           Copy-Item dist\DatVatTu\* $dir
           Copy-Item may-chu.ps1, *.bat $dir
-          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $pwshDir = Split-Path (Get-Process -Id $PID).Path
+          $env:PATH = "$pwshDir;$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
           $env:VATTU_IM_LANG = '1'
           $home2 = "$env:LOCALAPPDATA\DatVatTu"
           Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -99,6 +100,7 @@ jobs:
           netsh advfirewall firewall delete rule name=DatVatTu | Out-Null
           Remove-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run DatVatTu
 
+          Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Process "$dir\DatVatTu.exe"
           "Ban that len sau $(Test-Web 8080) giay"
           Start-Sleep 5
@@ -110,9 +112,14 @@ jobs:
           $port = ($rule | Get-NetFirewallPortFilter).LocalPort
           "Tuong lua: cong $port, $($rule.Profile)"
           if ($port -ne '8080' -or "$($rule.Profile)" -match 'Public') { throw 'Sai tuong lua' }
-          $win = Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match '--app=http://localhost:8080/' }
-          if (-not $win) { throw 'Khong mo cua so phan mem' }
-          "Da mo cua so phan mem"
+          $win = ''
+          for ($i = 0; $i -lt 20 -and $win -notmatch 'Đặt vật tư'; $i++) {
+            Start-Sleep 1
+            $win = (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle).MainWindowTitle -join ' // '
+          }
+          "Cua so: $win"
+          Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -match 'app=' } | ForEach-Object { $_.CommandLine }
+          if ($win -notmatch 'Cài đặt lần đầu') { throw 'Khong mo cua so phan mem' }
           $n = @(Get-Process DatVatTu).Count
           if (Get-Process DatVatTu | Where-Object { $_.MainWindowHandle -ne 0 }) { throw 'Con cua so den hoac hop thoai' }
           Start-Process "$dir\DatVatTu.exe" -Wait          # mở lần hai: chỉ mở cửa sổ rồi thoát
