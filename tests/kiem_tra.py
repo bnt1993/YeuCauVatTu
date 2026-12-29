@@ -262,5 +262,13 @@ ok(k1.get(PH).status_code==403 and 'Bạn duyệt phiếu này' in k2.get(PH).te
 t=ad.get('/quan-tri/tai-khoan').text; ok('Cả 2 hall' in t,'shown'); H7=('ID','Họ và tên','Chức vụ','Level','Vai trò','Email','Hall')
 r=up(ad,I,staff([('H1','A','','','Sup','a@b.vn','Cả 2'),('H2','B','','','Head hall 2','b@b.vn',''),('H3','C','','','Nhân viên kho','c@b.vn','Hall 1'),('H4','D','','','Sup','d@b.vn','')],head=H7),I); ok(r.status_code==422 and 'Dòng 5: thiếu Hall' in r.text,'needs hall '+r.text[-600:])
 r=up(ad,I,staff([('H1','A','','','Sup','a@b.vn','Cả 2'),('H2','B','','','Head hall 2','b@b.vn',''),('H3','C','','','Nhân viên kho','c@b.vn','Hall 1'),('long','Phạm Đức Long','Giám sát ca 2',16,'Sup','','Cả 2')],head=H7),I); ok('Hall: Hall 1 → <b>Cả 2 hall</b>' in r.text,'preview hall'); rows=html.unescape(re.search(r'name="rows" value="([^"]*)"',r.text)[1]); ad.post(I,dict(rows=rows)); ok(DB("select username,halls from users where username in ('H1','H2','H3','long') order by username")==[('H1',''),('H2','|Hall 2|'),('H3','|Hall 1|'),('long','')],'import halls')
+# ==== Chỉ quản trị thấy và mở được Tài khoản, Cài đặt, Mail ====
+import importlib; os.environ['VATTU_DATA']=D; rules=[r for r in importlib.import_module('app').app.url_map.iter_rules() if r.rule.startswith('/quan-tri')]; ok(len(rules)>=10,'admin routes')
+for who,c in (('nhân viên',hung),('kho',mai),('sup',long_),('head hall',bao),('head bảo trì',son)):
+    t=c.get('/vat-tu').text; ok(not any(x in t for x in ('Tài khoản<','Cài đặt<','Mail đã gửi<','/quan-tri/')),who+' menu')
+    for r in rules:
+        u=re.sub(r'<[^>]+>','1',r.rule)
+        for m in r.methods&{'GET','POST'}: x=c.get(u) if m=='GET' else c.post(u,{},src='/doi-mat-khau'); ok(x.status_code==403,f'{who} {m} {u} {x.status_code}')
+ok(all(x in ad.get('/vat-tu').text for x in ('Tài khoản<','Cài đặt<','Mail đã gửi<')),'admin menu')
 print('OK',n,'checks'); print(open(LOG,encoding='utf-8',errors='replace').read()[-800:])
 p.terminate()
