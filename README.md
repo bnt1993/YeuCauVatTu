@@ -5,7 +5,7 @@ Phần mềm web nội bộ để đặt vật tư theo mã SAP, duyệt nhiều
 Nhân viên yêu cầu → Nhân viên kho → Sup → Head of Hall → Head of Maintenance
 
 - Mỗi lần duyệt, cấp tiếp theo nhận mail có đường dẫn mở thẳng phiếu. Trả về thì phiếu quay lại cấp ngay trước.
-- Lập phiếu bằng tay hoặc nhập từ file Excel mẫu, có mã máy và ảnh cho từng vật tư.
+- Phiếu 12 cột: Date, Area, SAP, Description, Part No, Supplier, Qty need to order, Order type, Reorder point, Min lot size, Unit, Note. Gõ tay, dán từ Excel hoặc nhập file mẫu, kèm ảnh.
 - Tạo tài khoản hàng loạt từ file Excel: ID, Họ và tên, Chức vụ, Level, Vai trò, Email.
 - Người duyệt thay khi vắng mặt, nhắc duyệt tự động.
 - Theo dõi sau khi duyệt: đã đặt hàng (PR/PO), hàng về, đã giao.
@@ -46,5 +46,7 @@ Thư mục `data` chứa phiếu, ảnh, tài khoản và mật khẩu gửi mai
 | `may-chu.ps1` | Đăng ký chạy nền cùng Windows |
 
 Đóng gói `.exe` trên Windows: `pip install -r requirements.txt pyinstaller pystray`, rồi `python dong_goi.py`. Kết quả nằm trong `dist/DatVatTu`. GitHub Actions cũng tạo sẵn bản này sau mỗi lần cập nhật, trong mục Artifacts của lần chạy.
+
+Cảnh 3D ở trang đăng nhập nằm trong `login-scene/`. Sửa xong chạy `npm install && npm run build` trong thư mục đó.
 
 Chạy kiểm tra: `pip install -r requirements.txt requests`, rồi `python tests/kiem_tra.py`.

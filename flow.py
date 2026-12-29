@@ -17,8 +17,14 @@ ROLES = dict(STAGES)
 STAGE_OF = {role: i for i, (role, _) in enumerate(STAGES)}
 LAST = len(STAGES) - 1
 APPROVER_ROLES = [role for role, _ in STAGES[1:]]
-ALL_HALLS = ("warehouse", "head_maint")   # các vai trò chung cho mọi hall
 CREATORS = ("requester", "warehouse")     # các vai trò được lập phiếu
+
+
+# Các trường của một dòng trên phiếu, đúng thứ tự hiển thị, trong file mẫu và file xuất.
+LINE = [("day", "Date"), ("area", "Area"), ("sap_code", "SAP"), ("name", "Description"), ("part_no", "Part No"),
+        ("supplier", "Supplier"), ("qty", "Qty need to order"), ("order_type", "Order type"),
+        ("reorder", "Reorder point"), ("min_lot", "Min lot size"), ("unit", "Unit"), ("note", "Note")]
+LABELS = dict(LINE)
 
 
 class FlowError(Exception):
@@ -31,6 +37,13 @@ def label(stage):
 
 def hall_list(user):
     return [h for h in user["halls"].split("|") if h]
+
+
+def halls_text(halls, total):
+    """'|Hall 1|' -> 'Hall 1'; để trống là mọi hall."""
+    if not halls:
+        return "Cả 2 hall" if total == 2 else "Mọi hall"
+    return ", ".join(h for h in halls.split("|") if h)
 
 
 def covers(user, hall):
@@ -180,7 +193,7 @@ TO_ORDER = "EXISTS(SELECT 1 FROM items x WHERE x.request_id=r.id AND x.state='')
 
 
 def can_track(user, req):
-    return req["status"] == "done" and (user["role"] == "warehouse" or bool(user["is_admin"]))
+    return req["status"] == "done" and ((user["role"] == "warehouse" and covers(user, req["hall"])) or bool(user["is_admin"]))
 
 
 def track_label(states):
@@ -238,8 +251,8 @@ def _items(con, req_id, items):
     con.execute("DELETE FROM items WHERE request_id=?", (req_id,))
     for pos, x in enumerate(items, 1):
         item_id = con.execute(
-            "INSERT INTO items(request_id,pos,sap_code,name,qty,unit,note) VALUES(?,?,?,?,?,?,?)",
-            (req_id, pos, x["sap_code"], x["name"], x["qty"], x["unit"], x["note"])).lastrowid
+            f"INSERT INTO items(request_id,pos,{','.join(LABELS)}) VALUES(?,?{',?' * len(LINE)})",
+            [req_id, pos] + [x.get(k, "") for k in LABELS]).lastrowid
         for pid in x["keep"]:
             con.execute("UPDATE photos SET item_id=? WHERE id=? AND request_id=?", (item_id, pid, req_id))
         for name in x["new_photos"]:
@@ -273,6 +286,12 @@ def get_items(con, req_id):
     return items
 
 
+def title(items):
+    """Tên phiếu lấy từ các dòng vật tư."""
+    more = len(items) - 1
+    return items[0]["name"][:120] + (f" và {more} vật tư khác" if more else "")
+
+
 def create(con, user, head, items, submit_key):
     with db.write(con):
         dup = con.execute("SELECT id FROM requests WHERE submit_key=? AND requester_id=?",
@@ -297,39 +316,36 @@ def create(con, user, head, items, submit_key):
         return req_id, notify_next(con, req_id, user)
 
 
+def show(key, value):
+    if key == "day":
+        return fmt_date(value)
+    return fmt_qty(value) if key in ("qty", "reorder", "min_lot") else value
+
+
 def _changes(old_req, old_items, head, items):
     """Tóm tắt người yêu cầu đã sửa gì, để cấp duyệt khỏi phải dò lại."""
     out = []
-    if old_req["purpose"] != head["purpose"]:
-        out.append("đổi mục đích")
-    if old_req["needed_by"] != head["needed_by"]:
-        out.append(f"cần trước {fmt_date(old_req['needed_by'])} → {fmt_date(head['needed_by'])}")
-    if (old_req["hall"], old_req["area"]) != (head["hall"], head["area"]):
-        out.append(f"khu vực {old_req['area']} ({old_req['hall']}) → {head['area']} ({head['hall']})")
-    if old_req["machine"] != head["machine"]:
-        out.append(f"mã máy {old_req['machine'] or 'trống'} → {head['machine'] or 'trống'}")
     if bool(old_req["urgent"]) != bool(head["urgent"]):
         out.append("chuyển thành gấp" if head["urgent"] else "bỏ gấp")
-    a = {x["sap_code"]: x for x in old_items}
-    b = {x["sap_code"]: x for x in items}
-    for code in a:
-        if code not in b:
-            out.append(f"bỏ {code}")
-    for code, x in b.items():
-        if code not in a:
+    a = {(x["sap_code"], x["area"]): x for x in old_items}
+    b = {(x["sap_code"], x["area"]): x for x in items}
+    out += [f"bỏ {k[0]}" for k in a if k not in b]
+    for k, x in b.items():
+        code = k[0]
+        if k not in a:
             out.append(f"thêm {code} ({fmt_qty(x['qty'])} {x['unit']})")
             continue
-        y = a[code]
+        y = a[k]
         if (y["qty"], y["unit"]) != (x["qty"], x["unit"]):
             out.append(f"{code}: {fmt_qty(y['qty'])} {y['unit']} → {fmt_qty(x['qty'])} {x['unit']}")
-        if y["name"] != x["name"]:
-            out.append(f"{code}: đổi tên thành “{x['name']}”")
-        if y["note"] != x["note"]:
-            out.append(f"{code}: đổi ghi chú")
+        for f, label_ in LINE:
+            if f not in ("sap_code", "area", "qty", "unit") and y[f] != x.get(f, ""):
+                out.append(f"{code}: {label_} {show(f, y[f]) or 'trống'} → {show(f, x.get(f, '')) or 'trống'}")
         if x["new_photos"]:
             out.append(f"{code}: thêm {len(x['new_photos'])} ảnh")
-        if set(y["photos"]) - set(x["keep"]):
-            out.append(f"{code}: bỏ {len(set(y['photos']) - set(x['keep']))} ảnh")
+        gone = len(set(y["photos"]) - set(x["keep"]))
+        if gone:
+            out.append(f"{code}: bỏ {gone} ảnh")
     return "Đã sửa: " + "; ".join(out) if out else "Gửi lại, không sửa nội dung"
 
 
@@ -415,6 +431,11 @@ def qty_input(s):
     return s + "0" if re.fullmatch(r"[1-9]\d{0,2},\d{3}", s) else s
 
 
+def part_note(item):
+    parts = [f"{LABELS[k]}: {escape(item[k])}" for k in ("part_no", "supplier") if item[k]]
+    return f"<br><span style='color:#4c6072;font-size:13px'>{', '.join(parts)}</span>" if parts else ""
+
+
 def photo_note(item):
     n = len(item["photos"])
     return f"{' ' if item['note'] else ''}({n} ảnh trong phiếu)" if n else ""
@@ -426,11 +447,12 @@ def _queue(con, req, people, subject, intro, comment, button):
     items = get_items(con, req["id"])
     cell = "padding:8px 10px;border:1px solid #b9c4cd;text-align:left;vertical-align:top"
     rows = "".join(
-        f"<tr><td style='{cell}'>{escape(i['sap_code'])}</td><td style='{cell}'>{escape(i['name'])}</td>"
+        f"<tr><td style='{cell}'>{escape(i['sap_code'])}</td><td style='{cell}'>{escape(i['name'])}{part_note(i)}</td>"
         f"<td style='{cell};text-align:right;white-space:nowrap'>{escape(fmt_qty(i['qty']))} {escape(i['unit'])}</td>"
+        f"<td style='{cell}'>{escape(i['area'])}</td>"
         f"<td style='{cell}'>{escape(i['note'])}{photo_note(i)}</td></tr>" for i in items)
     urgent = "<b style='color:#b3261e'>GẤP</b>, " if req["urgent"] else ""
-    where = f"<br>Khu vực: {escape(req['area'])} ({escape(req['hall'])})"
+    where = f"<br>Area: {escape(req['area'])} ({escape(req['hall'])})"
     if req["machine"]:
         where += f"<br>Mã máy: {escape(req['machine'])}"
     note = (f"<p style='margin:0 0 16px;padding:10px 12px;background:#eef2f5'>Ghi chú: {escape(comment)}</p>"
@@ -448,11 +470,12 @@ def _queue(con, req, people, subject, intro, comment, button):
             f"<p style='margin:0 0 16px'>Chào {escape(p['full_name'])},</p>"
             f"<p style='margin:0 0 16px'>{intro}"
             + (f" Anh/chị đang duyệt thay {escape(p['for_name'])}." if p.get("for_name") else "") + f"</p>{note}"
-            f"<p style='margin:0 0 12px'><b>{escape(req['code'])}</b>, {urgent}cần trước {fmt_date(req['needed_by'])}"
-            f"<br>Người yêu cầu: {escape(req['requester_name'])}{where}<br>Mục đích: {escape(req['purpose'])}</p>"
+            f"<p style='margin:0 0 12px'><b>{escape(req['code'])}</b>, {urgent}tạo ngày {fmt_date(req['created_at'])}"
+            f"<br>Người yêu cầu: {escape(req['requester_name'])}{where}</p>"
             "<table style='border-collapse:collapse;width:100%;font-size:14px;margin:0 0 20px'>"
-            f"<tr style='background:#e9edf0'><th style='{cell}'>Mã SAP</th><th style='{cell}'>Tên vật tư</th>"
-            f"<th style='{cell};text-align:right'>Số lượng</th><th style='{cell}'>Ghi chú</th></tr>{rows}</table>"
+            f"<tr style='background:#e9edf0'><th style='{cell}'>SAP</th><th style='{cell}'>Description</th>"
+            f"<th style='{cell};text-align:right'>Qty need to order</th><th style='{cell}'>Area</th>"
+            f"<th style='{cell}'>Note</th></tr>{rows}</table>"
             f"<p style='margin:0 0 16px'><a href='{escape(link)}' style='display:inline-block;background:#16324f;"
             f"color:#ffffff;padding:11px 20px;text-decoration:none;font-weight:600'>{button}</a></p>"
             f"<p style='margin:0;font-size:13px;color:#4c6072'>Nếu nút không mở được, chép địa chỉ này vào trình duyệt: "

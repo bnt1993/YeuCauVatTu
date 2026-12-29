@@ -10,3 +10,4 @@ data-mau/
 *.db
 *.log
 Mat-khau-tam*.xlsx
+node_modules/

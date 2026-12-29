@@ -27,8 +27,12 @@ def build(con, user, start, end, hall="", limit=20):
         "machines": q(f"""SELECT r.machine AS name, r.area, COUNT(DISTINCT r.id) AS n, COUNT(*) AS lines
             FROM requests r JOIN items i ON i.request_id=r.id WHERE {used} AND r.machine<>''
             GROUP BY UPPER(r.machine), r.area ORDER BY n DESC, lines DESC, name LIMIT ?""", [limit]),
-        "areas": q(f"""SELECT r.area AS name, r.hall, COUNT(*) AS n, SUM(r.urgent) AS urgent
-            FROM requests r WHERE {where} GROUP BY r.hall, r.area ORDER BY n DESC"""),
+        "suppliers": q(f"""SELECT i.supplier AS name, COUNT(DISTINCT r.id) AS n, COUNT(*) AS lines
+            FROM requests r JOIN items i ON i.request_id=r.id WHERE {used} AND i.supplier<>''
+            GROUP BY UPPER(i.supplier) ORDER BY n DESC, lines DESC, name LIMIT ?""", [limit]),
+        "areas": q(f"""SELECT i.area AS name, r.hall, COUNT(DISTINCT r.id) AS n,
+            COUNT(DISTINCT CASE WHEN r.urgent=1 THEN r.id END) AS urgent
+            FROM requests r JOIN items i ON i.request_id=r.id WHERE {where} GROUP BY r.hall, i.area ORDER BY n DESC"""),
         "months": q(f"""SELECT substr(r.created_at,1,7) AS name, COUNT(*) AS n
             FROM requests r WHERE {where} GROUP BY 1 ORDER BY 1"""),
     }

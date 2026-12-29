@@ -30,7 +30,7 @@
 <p>Muốn tắt chế độ này, bấm đúp <b>TAT-TU-CHAY.bat</b>.</p></section>
 <section class="sheet stack"><h2>Tạo tài khoản và phân quyền</h2>
 <ol><li>Đăng nhập tài khoản quản trị, mở <b>Tài khoản</b>, chọn <b>Tải danh sách nhân viên</b> và tải file mẫu.</li>
-<li>Điền ID, Họ và tên, Chức vụ, Level, Vai trò, Email rồi tải lên. Phần mềm cho xem trước, bấm lưu mới tạo tài khoản.</li>
+<li>Điền ID, Họ và tên, Chức vụ, Level, Vai trò, Email, Hall rồi tải lên. Hall chọn Hall 1, Hall 2 hoặc Cả 2. Phần mềm cho xem trước, bấm lưu mới tạo tài khoản.</li>
 <li>Level là cấp bậc nhân viên (9, 12, 13, 14, 16), chỉ để tra cứu, không ảnh hưởng quyền duyệt. Đổi danh sách level trong <b>Cài đặt</b>.</li>
 <li>Tải ngay file mật khẩu tạm và phát cho từng người. ID là tên đăng nhập. Lần đầu mỗi người phải tự đổi mật khẩu.</li>
 <li>Khi có người mới hoặc đổi chức vụ, tải file lên lại. ID đã có thì chỉ cập nhật thông tin. Người nghỉ việc: mở tài khoản, bỏ tick “Được đăng nhập”.</li></ol>
@@ -38,9 +38,15 @@
 <tr><td>Nhân viên yêu cầu</td><td>Lập phiếu, nhập phiếu từ Excel, sửa phiếu bị trả về. Chỉ thấy phiếu của mình.</td></tr>
 <tr><td>Nhân viên kho</td><td>Duyệt cấp đầu. Cũng lập phiếu và nhập Excel được; phiếu do kho lập đi thẳng tới Sup.</td></tr>
 <tr><td>Sup, Head of Hall</td><td>Duyệt phiếu của hall mình. Hai Sup hai ca cùng nhận mail, ai duyệt trước thì phiếu đi tiếp.</td></tr>
-<tr><td>Head of Maintenance</td><td>Duyệt cấp cuối cho mọi hall.</td></tr>
+<tr><td>Head of Maintenance</td><td>Duyệt cấp cuối cho hall phụ trách, thường là cả 2.</td></tr>
 <tr><td>Quản trị</td><td>Tài khoản, cài đặt, mail, xem và hủy mọi phiếu. Quyền này chỉ cấp trong từng tài khoản, không cấp qua file Excel.</td></tr></tbody></table>
-<p>Khi dùng cho Hall 2: vào <b>Cài đặt</b>, thêm một dòng <code>Hall 2: tên các khu vực</code>. File mẫu nhân viên khi đó có thêm cột Hall.</p></section>
+<p>Mỗi tài khoản phụ trách Hall 1, Hall 2 hoặc cả 2, và chỉ thấy phiếu của hall đó. Khi bắt đầu dùng cho Hall 2: vào <b>Cài đặt</b>, ghi các khu vực sau <code>Hall 2:</code>. Trước đó vẫn phân quyền Hall 2 sẵn được, nhưng chưa lập phiếu cho Hall 2.</p></section>
+<section class="sheet stack"><h2>Lập phiếu</h2>
+<p>Mỗi dòng gồm: Date, Area, SAP, Description, Part No, Supplier, Qty need to order, Order type, Reorder point, Min lot size, Unit, Note. Bắt buộc: Date, Area, SAP, Description, Qty need to order, Unit.</p>
+<ul><li>Gõ SAP hoặc Description để tìm. Chọn xong, các cột còn lại tự điền theo danh mục hoặc phiếu gần nhất của mã đó.</li>
+<li>Dán được cả vùng ô từ Excel, bắt đầu từ ô đang chọn. Hoặc bấm <b>Tải file mẫu</b>, điền rồi <b>Nhập từ Excel</b>.</li>
+<li>Một phiếu có thể gồm nhiều Area, miễn là cùng một hall.</li>
+<li>Unit chọn trong danh sách PC, PAK, M, L, ROL, CAR. Quản trị đổi danh sách này trong <b>Cài đặt</b>.</li></ul></section>
 <section class="sheet stack"><h2>Khi vắng mặt: duyệt thay</h2>
 <p>Sup, Head of Hall và Head of Maintenance mở <b>Duyệt thay</b>, chọn người thay và khoảng ngày. Trong thời gian đó mail duyệt gửi cho người thay, lịch sử ghi rõ ai duyệt thay ai. Hết ngày thì quyền tự trả về. Quản trị giao thay được khi người đó nghỉ đột xuất.</p>
 <h2>Nhắc duyệt</h2><p>Phiếu gấp chờ quá 4 giờ và phiếu thường chờ quá 24 giờ sẽ được nhắc bằng mail, mỗi người một mail gom các phiếu, chỉ gửi từ 6 đến 22 giờ. Đổi các số này trong <b>Cài đặt</b>, ghi 0 để tắt.</p></section>

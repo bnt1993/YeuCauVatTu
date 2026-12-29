@@ -19,7 +19,7 @@ INPUT_FILL = PatternFill("solid", fgColor="FFF8DD")
 LINE = Border(*[Side(style="thin", color="B9C4CD")] * 4)
 MAX_ROWS = 2000
 
-ITEM_COLS = ["Mã SAP", "Tên vật tư", "Số lượng", "Đơn vị", "Ghi chú"]
+ITEM_COLS = list(flow.LABELS.values())
 STAFF_COLS = ["ID", "Họ và tên", "Chức vụ", "Level", "Vai trò", "Email"]
 
 
@@ -82,42 +82,41 @@ def _guide(wb, lines, cols, example):
     return ws
 
 
-def request_template(areas):
+def request_template(areas, units):
     wb = Workbook()
     ws = wb.active
     ws.title = "Phiếu"
-    ws["A1"] = "Phiếu đặt vật tư"
-    ws["A1"].font = Font(name=FONT, bold=True, size=14, color=INK)
-    ws["A2"] = "Điền các ô màu vàng, lưu file, rồi chọn “Nhập từ Excel” ở trang Tạo phiếu."
-    ws["A2"].font = Font(name=FONT, color=SOFT)
-    for r, name in enumerate(["Khu vực", "Mã máy", "Dùng để làm gì", "Cần trước ngày", "Gấp"], 3):
-        ws.cell(r, 1, name).font = Font(name=FONT, bold=True)
-        c = ws.cell(r, 2)
-        c.font, c.fill, c.border = Font(name=FONT), INPUT_FILL, LINE
-        c.alignment = Alignment(horizontal="left")
-    ws["B4"].number_format = "@"
-    ws["B6"].number_format = "DD/MM/YYYY"
-    _header(ws, 9, ITEM_COLS)
-    _inputs(ws, 10, 69, 5, text_cols=(1, 2, 5))
+    _header(ws, 1, ITEM_COLS)
+    _inputs(ws, 2, 61, len(ITEM_COLS), text_cols=(3, 4, 5, 6, 8, 11, 12))
+    for r in range(2, 62):
+        ws.cell(r, 1).number_format = "DD/MM/YYYY"
     pick = DataValidation(type="list", formula1='"' + ",".join(areas) + '"', allow_blank=True)
-    yes = DataValidation(type="list", formula1='"Có,Không"', allow_blank=True)
     qty = DataValidation(type="decimal", operator="greaterThan", formula1="0", allow_blank=True, showErrorMessage=True,
-                         errorTitle="Số lượng", error="Số lượng phải là số lớn hơn 0.")
+                         errorTitle="Qty need to order", error="Số lượng phải là số lớn hơn 0.")
+    num = DataValidation(type="decimal", operator="greaterThanOrEqual", formula1="0", allow_blank=True,
+                         showErrorMessage=True, errorTitle="Số", error="Nhập số từ 0 trở lên.")
     day = DataValidation(type="date", operator="greaterThan", formula1="45000", allow_blank=True, showErrorMessage=True,
-                         errorTitle="Cần trước ngày", error="Nhập ngày, ví dụ 05/01/2027.")
-    for dv, cells in ((pick, "B3"), (yes, "B7"), (qty, "C10:C69"), (day, "B6")):
+                         errorTitle="Date", error="Nhập ngày, ví dụ 05/01/2027.")
+    unit = DataValidation(type="list", formula1='"' + ",".join(units) + '"', allow_blank=True)     # mã có đơn vị khác vẫn ghi được
+    unit.showErrorMessage = False
+    for dv, cells in ((unit, "K2:K61"), (day, "A2:A61"), (pick, "B2:B61"), (qty, "G2:G61"), (num, "I2:J61")):
         if dv is not pick or len(dv.formula1) <= 255:
             ws.add_data_validation(dv)
             dv.add(cells)
-    _widths(ws, [20, 44, 12, 12, 40])
-    ws.freeze_panes = "A10"
-    g = _guide(wb, ["Mỗi file là một phiếu, tối đa 60 dòng vật tư.",
-                    "Mã SAP để dạng chữ để giữ số 0 ở đầu.",
-                    "Mã SAP đã từng đặt có thể bỏ trống tên và đơn vị, phần mềm tự điền.",
-                    "Sau khi nhập, phần mềm hiện phiếu để bạn kiểm tra và thêm ảnh trước khi gửi."],
-               ITEM_COLS, [["0010023451", "Vòng bi 6308-2RS", 4, "cái", "Hai đầu trục động cơ"],
-                           ["0010030994", "Mỡ bôi trơn chịu nhiệt", 1.5, "kg", None]])
-    _widths(g, [20, 44, 12, 12, 40])
+    widths = [13, 13, 16, 38, 18, 20, 19, 12, 14, 14, 9, 32]
+    _widths(ws, widths)
+    ws.freeze_panes = "D2"
+    g = _guide(wb, ["Mỗi file là một phiếu, tối đa 60 dòng. Điền các ô màu vàng ở sheet Phiếu.",
+                    "Bắt buộc: Date, Area, SAP, Description, Qty need to order, Unit. Các cột khác có thể để trống.",
+                    "SAP để dạng chữ để giữ số 0 ở đầu. Unit chọn trong danh sách: " + ", ".join(units) + ".",
+                    "Mã đã có trong danh mục hoặc phiếu cũ thì phần mềm tự điền Description, Part No, Supplier, Order type, "
+                    "Reorder point, Min lot size và Unit nếu để trống.",
+                    "Chọn file ở trang Tạo phiếu. Phần mềm hiện các dòng để bạn kiểm tra và thêm ảnh trước khi gửi."],
+               ITEM_COLS, [["29/12/2026", areas[0], "0010023451", "Vòng bi 6308-2RS", "6308-2RS", "SKF", 4, "PD", 5, 2, units[0],
+                            "Hai đầu trục động cơ"],
+                           ["29/12/2026", areas[0], "0010030994", "Mỡ bôi trơn chịu nhiệt", None, None, 1.5, "Z1", None, None,
+                            units[-1], None]])
+    _widths(g, widths)
     return _bytes(wb)
 
 
@@ -137,7 +136,8 @@ def staff_template(halls, levels):
     ws.add_data_validation(lv)
     lv.add(f"D2:D{MAX_ROWS}")
     if len(halls) > 1:
-        hv = DataValidation(type="list", formula1='"' + ",".join(halls) + '"', allow_blank=True)
+        both = "Cả 2" if len(halls) == 2 else "Tất cả"
+        hv = DataValidation(type="list", formula1='"' + ",".join(halls + [both]) + '"', allow_blank=True)
         ws.add_data_validation(hv)
         hv.add(f"G2:G{MAX_ROWS}")
     widths = [14, 28, 26, 10, 26, 34, 12]
@@ -147,7 +147,8 @@ def staff_template(halls, levels):
              "Vai trò quyết định quyền trong phần mềm: " + ", ".join(flow.ROLES.values()) + ".",
              "Level là cấp bậc nhân viên: " + ", ".join(levels) + ". Chức vụ và Level không ảnh hưởng quyền duyệt.",
              "Email bắt buộc với người duyệt để nhận thông báo. Nhân viên yêu cầu nên có để biết khi phiếu bị trả về.",
-             "Hai Sup hai ca: mỗi người một dòng, cùng vai trò Sup.",
+             "Hall: " + ", ".join(halls) + (" hoặc Cả 2" if len(halls) == 2 else " hoặc Tất cả") + ". Người này chỉ thấy và duyệt phiếu của hall được chọn.",
+             "Hai Sup hai ca: mỗi người một dòng, cùng vai trò Sup, cùng Hall.",
              "Tải lại file có ID đã tồn tại thì phần mềm cập nhật thông tin và giữ nguyên mật khẩu."]
     ex = [["NV001", "Nguyễn Văn Hùng", "Kỹ thuật viên", levels[0], "Nhân viên yêu cầu", "hung@congty.vn", halls[0]],
           ["NV015", "Phạm Đức Long", "Giám sát ca 1", levels[-1], "Sup", "long@congty.vn", halls[0]]]
@@ -194,6 +195,8 @@ def report_book(d, title):
           [[m["code"], m["name"], m["n"], m["qty"], m["unit"]] for m in d["materials"]], [18, 44, 12, 16, 10])
     sheet("Máy", ["Mã máy", "Khu vực", "Số phiếu", "Số dòng vật tư"],
           [[m["name"], m["area"], m["n"], m["lines"]] for m in d["machines"]], [20, 16, 12, 16])
+    sheet("Nhà cung cấp", ["Supplier", "Số phiếu", "Số dòng vật tư"],
+          [[m["name"], m["n"], m["lines"]] for m in d["suppliers"]], [30, 12, 16])
     sheet("Khu vực", ["Hall", "Khu vực", "Số phiếu", "Trong đó gấp"],
           [[m["hall"], m["name"], m["n"], m["urgent"]] for m in d["areas"]], [14, 18, 12, 14])
     sheet("Thời gian duyệt", ["Cấp duyệt", "Số lượt xử lý", "Chờ trung bình (giờ)", "Lâu nhất (giờ)", "Số lần trả về"],
@@ -275,41 +278,36 @@ def find_table(wb, need, aliases, most=MAX_ROWS):
     return None, 0, {}
 
 
-ITEM_ALIASES = {"masap": "sap", "sap": "sap", "sapcode": "sap", "mavattu": "sap", "material": "sap",
-                "tenvattu": "name", "ten": "name", "mota": "name", "description": "name",
-                "soluong": "qty", "sl": "qty", "qty": "qty", "quantity": "qty",
-                "donvi": "unit", "donvitinh": "unit", "dvt": "unit", "unit": "unit",
+ITEM_ALIASES = {"date": "day", "ngay": "day", "area": "area", "khuvuc": "area",
+                "masap": "sap", "sap": "sap", "sapcode": "sap", "mavattu": "sap", "material": "sap",
+                "tenvattu": "name", "ten": "name", "mota": "name", "description": "name", "materialdescription": "name",
+                "partno": "part", "partnumber": "part", "maphutung": "part", "supplier": "supplier", "nhacungcap": "supplier",
+                "qtyneedtoorder": "qty", "soluong": "qty", "sl": "qty", "qty": "qty", "quantity": "qty",
+                "ordertype": "otype", "typeorder": "otype", "kieudathang": "otype",
+                "reorderpoint": "rop", "diemdathanglai": "rop", "minlotsize": "mls", "lodathangtoithieu": "mls",
+                "donvi": "unit", "donvitinh": "unit", "dvt": "unit", "unit": "unit", "uom": "unit",
                 "ghichu": "note", "note": "note"}
-HEAD_ALIASES = {"khuvuc": "area", "area": "area", "mamay": "machine", "dungdelamgi": "purpose", "mucdich": "purpose",
-                "cantruocngay": "needed_by", "ngaycan": "needed_by", "gap": "urgent"}
+ITEM_KEYS = ("day", "area", "sap", "name", "part", "supplier", "qty", "otype", "rop", "mls", "unit", "note")
 
 
 def read_request(file):
-    """Đọc phiếu theo mẫu. Trả về (thông tin chung, các dòng vật tư, lưu ý)."""
+    """Đọc các dòng của phiếu theo mẫu, kèm số dòng trong file."""
     wb = open_book(file)
     rows, h, cols = find_table(wb, {"sap", "qty"}, ITEM_ALIASES)
     if rows is None:
-        raise ExcelError("File không đúng mẫu: không thấy cột Mã SAP và Số lượng. Tải file mẫu rồi chép dữ liệu sang.")
-    head, notes = {}, []
-    for row in rows[:h]:
-        key = HEAD_ALIASES.get(norm(row[0].value)) if row else None
-        if key and len(row) > 1 and row[1].value is not None:
-            head[key] = day_iso(row[1]) if key == "needed_by" else cell_text(row[1])
-            if key == "needed_by" and not head[key]:
-                notes.append("Không đọc được ngày cần vật tư, chọn lại trong phiếu.")
-    if "urgent" in head:
-        head["urgent"] = norm(head["urgent"]) in ("co", "gap", "x", "yes", "1")
+        raise ExcelError("File không đúng mẫu: không thấy cột SAP và Qty need to order. Tải file mẫu rồi chép dữ liệu sang.")
     items = []
-    for row in rows[h + 1:]:
-        x = {}
-        for key in ("sap", "name", "qty", "unit", "note"):
+    for n, row in enumerate(rows[h + 1:], h + 2):
+        x = {"line": n}
+        for key in ITEM_KEYS:
             c = row[cols[key]] if key in cols and cols[key] < len(row) else None
-            x[key] = "" if c is None else qty_text(c) if key == "qty" else cell_text(c)
+            x[key] = "" if c is None or c.value is None else day_iso(c) if key == "day" \
+                else qty_text(c) if key in ("qty", "rop", "mls") else cell_text(c)
         if x["sap"] or x["name"] or x["qty"]:
             items.append(x)
     if not items:
         raise ExcelError("File chưa có dòng vật tư nào.")
-    return head, items, notes
+    return items
 
 
 STAFF_ALIASES = {"id": "username", "manhanvien": "username", "manv": "username", "msnv": "username",

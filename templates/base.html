@@ -6,36 +6,50 @@
 <title>{% block title %}{% endblock %} | Đặt vật tư</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
 <link rel="icon" type="image/png" href="{{ url_for('static', filename='icon.png') }}">
+<script src="{{ url_for('static', filename='menu.js') }}"></script>
 <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+{% block head %}{% endblock %}
 </head>
-<body>
-{% if user and not user.must_change %}
-<header class="top"><div class="top-in">
-<a class="brand" href="{{ url_for('home') }}">Đặt vật tư</a>
+{% set icons = {
+ 'new': 'M12 5v14M5 12h14', 'list': 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+ 'wait': 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z', 'order': 'M3 5h2l2.4 10.5h10L20 8H6M9 20h.01M17 20h.01',
+ 'stock': 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3ZM4 7.5l8 4.5 8-4.5M12 12v9', 'swap': 'M7 7h12l-3-3M17 17H5l3 3',
+ 'report': 'M5 20V11M12 20V4M19 20v-6', 'people': 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M16 4.5a3.5 3.5 0 0 1 0 6M18 14.5c1.9.9 3 2.9 3 5.5',
+ 'gear': 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5ZM9 19.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+ 'mail': 'M4 6h16v12H4zM4 7l8 6 8-6', 'key': 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z', 'out': 'M14 4h5v16h-5M10 8l-4 4 4 4M6 12h9', 'fold': 'M15 6l-6 6 6 6', 'menu': 'M4 7h16M4 12h16M4 17h16'} %}
+{% macro icon(k) %}<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ icons[k] }}"/></svg>{% endmacro %}
+{% macro link(url, k, text, on, n=0) %}<a href="{{ url }}" title="{{ text }}" {% if on %}aria-current="page"{% endif %}>{{ icon(k) }}<span class="txt">{{ text }}</span>{% if n %}<b class="count">{{ n }}</b>{% endif %}</a>{% endmacro %}
 {% set here = request.endpoint %}{% set tab = request.args.get('loc') %}
+{% if user and not user.must_change %}
+<body class="app">
+<header class="phone-bar"><button type="button" data-menu aria-label="Mở menu" aria-expanded="false">{{ icon('menu') }}</button><a href="{{ url_for('home') }}">Đặt vật tư</a>{% if waiting %}<a class="count" href="{{ url_for('listing', loc='cho-toi') }}">{{ waiting }}</a>{% endif %}</header>
+<div class="shade" data-menu-close></div>
+<aside class="side">
+<div class="side-top"><a class="brand" href="{{ url_for('home') }}"><img src="{{ url_for('static', filename='icon.svg') }}" width="34" height="34" alt=""><span class="txt">Đặt vật tư</span></a>
+<button type="button" class="fold" data-fold aria-label="Thu gọn menu">{{ icon('fold') }}</button></div>
 <nav aria-label="Trang chính">
-{% if user.role in flow.CREATORS %}<a href="{{ url_for('new') }}" {% if here == 'new' %}aria-current="page"{% endif %}>Tạo phiếu</a>{% endif %}
-{% if user.role == 'requester' %}
-<a href="{{ url_for('listing') }}" {% if here == 'listing' %}aria-current="page"{% endif %}>Phiếu của tôi{% if waiting %} ({{ waiting }} cần sửa){% endif %}</a>
+{% if user.role in flow.CREATORS %}{{ link(url_for('new'), 'new', 'Tạo phiếu', here in ('new', 'edit')) }}{% endif %}
+{% if user.role == 'requester' %}{{ link(url_for('listing'), 'list', 'Phiếu của tôi', here in ('listing', 'detail'), waiting) }}
 {% else %}
-{% if user.role %}<a href="{{ url_for('listing', loc='cho-toi') }}" {% if here == 'listing' and tab in (None, 'cho-toi') %}aria-current="page"{% endif %}>Chờ tôi duyệt ({{ waiting }})</a>{% endif %}
-<a href="{{ url_for('listing', loc='tat-ca') }}" {% if here == 'listing' and tab not in (None, 'cho-toi') and not (user.role == 'warehouse' and tab == 'dang-mua') %}aria-current="page"{% endif %}>Tất cả phiếu</a>
+{% if user.role %}{{ link(url_for('listing', loc='cho-toi'), 'wait', 'Chờ tôi duyệt', here == 'listing' and tab in (None, 'cho-toi'), waiting) }}{% endif %}
+{% if user.role == 'warehouse' %}{{ link(url_for('listing', loc='dang-mua'), 'order', 'Đặt hàng', here == 'listing' and tab == 'dang-mua', to_order) }}{% endif %}
+{{ link(url_for('listing', loc='tat-ca'), 'list', 'Tất cả phiếu', here == 'detail' or (here == 'listing' and tab not in (None, 'cho-toi') and not (user.role == 'warehouse' and tab == 'dang-mua'))) }}
 {% endif %}
-{% if user.role == 'warehouse' %}<a href="{{ url_for('listing', loc='dang-mua') }}" {% if here == 'listing' and tab == 'dang-mua' %}aria-current="page"{% endif %}>Đặt hàng ({{ to_order }})</a>{% endif %}
-<a href="{{ url_for('materials') }}" {% if here == 'materials' %}aria-current="page"{% endif %}>Vật tư</a>
-{% if user.role in flow.CAN_DELEGATE or user.is_admin %}<a href="{{ url_for('delegation') }}" {% if here == 'delegation' %}aria-current="page"{% endif %}>Duyệt thay</a>{% endif %}
-{% if user.role in flow.APPROVER_ROLES or user.is_admin %}<a href="{{ url_for('report_page') }}" {% if here == 'report_page' %}aria-current="page"{% endif %}>Báo cáo</a>{% endif %}
-{% if user.is_admin %}
-<a href="{{ url_for('users') }}" {% if here in ('users', 'user_form', 'staff_import') %}aria-current="page"{% endif %}>Tài khoản</a>
-<a href="{{ url_for('config') }}" {% if here == 'config' %}aria-current="page"{% endif %}>Cài đặt</a>
-<a href="{{ url_for('mails') }}" {% if here == 'mails' %}aria-current="page"{% endif %}>Mail đã gửi</a>
-{% endif %}
+{{ link(url_for('materials'), 'stock', 'Vật tư', here == 'materials') }}
+{% if user.role in flow.CAN_DELEGATE or user.is_admin %}{{ link(url_for('delegation'), 'swap', 'Duyệt thay', here == 'delegation') }}{% endif %}
+{% if user.role in flow.APPROVER_ROLES or user.is_admin %}{{ link(url_for('report_page'), 'report', 'Báo cáo', here == 'report_page') }}{% endif %}
+{% if user.is_admin %}<hr>
+{{ link(url_for('users'), 'people', 'Tài khoản', here in ('users', 'user_form', 'staff_import')) }}
+{{ link(url_for('config'), 'gear', 'Cài đặt', here == 'config') }}
+{{ link(url_for('mails'), 'mail', 'Mail đã gửi', here == 'mails') }}{% endif %}
 </nav>
-<div class="me"><span class="who">{{ user.full_name }}, {{ flow.ROLES.get(user.role, 'Quản trị') }}</span>
-<a href="{{ url_for('password') }}">Đổi mật khẩu</a>
-<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>Đăng xuất</button></form></div>
-</div></header>
+<div class="side-end"><div class="who txt"><b>{{ user.full_name }}</b>{{ flow.ROLES.get(user.role, 'Quản trị') }}</div>
+{{ link(url_for('password'), 'key', 'Đổi mật khẩu', here == 'password') }}
+<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button title="Đăng xuất">{{ icon('out') }}<span class="txt">Đăng xuất</span></button></form></div>
+</aside>
+{% else %}<body class="{% block bare %}{% endblock %}">
 {% endif %}
+{% block stage %}{% endblock %}
 <main class="{% block width %}{% endblock %}">
 {% if mail_warning and not user.must_change %}<div class="notice warn row between"><span>{{ mail_warning }}</span><a href="{{ url_for('config' if 'Chưa' in mail_warning else 'mails') }}">Xử lý</a></div>{% endif %}
 {% for kind, msg in get_flashed_messages(with_categories=true) %}<div class="notice {{ 'error' if kind == 'error' }}" role="status">{{ msg }}</div>{% endfor %}

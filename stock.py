@@ -64,7 +64,7 @@ def count(con, q):
 def duplicates(con, code, exclude=0):
     """Các phiếu khác đang chờ duyệt hoặc chưa giao có cùng mã."""
     return con.execute(
-        "SELECT r.id, r.code, r.status, r.stage, r.area, r.hall, r.requester_id, i.qty, i.unit, i.state "
+        "SELECT r.id, r.code, r.status, r.stage, i.area, r.hall, r.requester_id, i.qty, i.unit, i.state "
         "FROM items i JOIN requests r ON r.id=i.request_id WHERE i.sap_code=? AND r.id<>? AND "
         "(r.status='open' OR (r.status='done' AND i.state NOT IN ('delivered','dropped'))) ORDER BY r.id DESC LIMIT 5",
         (code, exclude)).fetchall()
@@ -75,9 +75,17 @@ def dup_text(d):
     return f"{d['code']}: {flow.fmt_qty(d['qty'])} {d['unit']} cho {d['area']}, {state}"
 
 
+def decimal(v):
+    """Số dạng chữ như lưu trong phiếu: 1.5, 10."""
+    return f"{v:.4f}".rstrip("0").rstrip(".")
+
+
 def number(v):
     s = f"{v:.3f}".rstrip("0").rstrip(".")
     return s.replace(".", ",")
+
+
+PLAN = ("part_no", "order_type", "reorder", "min_lot")       # số liệu đặt hàng của từng mã
 
 
 # ---------- Ghi danh mục ----------
@@ -93,21 +101,25 @@ def save(con, rows, with_stock, whole):
             name = x["name"] or (old["name"] if old else "")
             unit = x["unit"] or (old["unit"] if old else "")
             machines = x.get("machines") or (old["machines"] if old else "")
+            plan = [x.get(k) or (old[k] if old else "") for k in PLAN]
             if with_stock:
                 stock, bins, at = x["stock"], ", ".join(x["bins"][:6]), t
             else:
                 stock, bins, at = (old["stock"], old["bins"], old["stock_at"]) if old else (None, "", "")
-            con.execute("INSERT OR REPLACE INTO materials(code,name,unit,stock,bins,machines,search,stock_at) "
-                        "VALUES(?,?,?,?,?,?,?,?)",
-                        (code, name, unit, stock, bins, machines, plain(f"{code} {name} {machines} {bins}"), at))
+            con.execute("INSERT OR REPLACE INTO materials(code,name,unit,stock,bins,machines,search,stock_at,"
+                        "part_no,order_type,reorder,min_lot) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                        [code, name, unit, stock, bins, machines, plain(f"{code} {name} {machines} {bins} {plan[0]}"),
+                         at] + plan)
     return len(rows)
 
 
 def collect(rows):
-    """Gộp nhiều dòng (nhiều Bin) của cùng một mã. rows: (mã, tên, đơn vị, tồn, bin, máy)."""
+    """Gộp nhiều dòng (nhiều Bin) của cùng một mã. rows: (mã, tên, đơn vị, tồn, bin, máy, số liệu đặt hàng)."""
     out = {}
-    for code, name, unit, qty, bin_, machines in rows:
-        x = out.setdefault(code, {"name": name, "unit": unit, "stock": 0.0, "bins": [], "machines": machines})
+    for code, name, unit, qty, bin_, machines, plan in rows:
+        x = out.setdefault(code, {"name": name, "unit": unit, "stock": 0.0, "bins": [], "machines": machines, **plan})
+        for k in PLAN:
+            x[k] = x.get(k) or plan.get(k, "")
         x["name"] = x["name"] or name
         x["unit"] = x["unit"] or unit
         if qty and unit == x["unit"]:           # không cộng hai đơn vị khác nhau
@@ -124,6 +136,10 @@ ALIASES = {"material": "code", "materialnumber": "code", "materialcode": "code",
            "baseunitofmeasure": "unit", "baseunit": "unit", "unitofmeasure": "unit", "uom": "unit", "unit": "unit",
            "donvi": "unit", "donvitinh": "unit", "dvt": "unit",
            "availablestock": "qty", "availablequantity": "qty", "tonkho": "qty", "ton": "qty", "unrestricted": "qty",
+           "partno": "part_no", "partnumber": "part_no", "manufacturerpartnumber": "part_no", "maphutung": "part_no",
+           "ordertype": "order_type", "typeorder": "order_type", "mrptype": "order_type", "kieudathang": "order_type",
+           "reorderpoint": "reorder", "diemdathanglai": "reorder",
+           "minlotsize": "min_lot", "minimumlotsize": "min_lot", "lodathangtoithieu": "min_lot",
            "storagebin": "bin", "bin": "bin", "vitribin": "bin", "vitri": "bin"}
 
 
@@ -144,7 +160,11 @@ def import_excel(con, file, whole):
             skipped += 1
             continue
         text = {k: excel.cell_text(cell[k]) if cell.get(k) is not None else "" for k in ("name", "unit", "bin")}
-        out.append((code, text["name"][:200], text["unit"][:20], qty, text["bin"][:40], ""))
+        plan = {k: excel.cell_text(cell[k])[:60] if cell.get(k) is not None else "" for k in ("part_no", "order_type")}
+        for k in ("reorder", "min_lot"):
+            v = quantity(cell[k]) if cell.get(k) is not None and cell[k].value not in (None, "") else None
+            plan[k] = "" if v is None else decimal(v)
+        out.append((code, text["name"][:200], text["unit"][:20], qty, text["bin"][:40], "", plan))
     if not out:
         raise excel.ExcelError("File không có dòng vật tư nào đọc được.")
     if skipped > len(out):
@@ -216,6 +236,8 @@ def fetch(cfg):
         raise StockError("Bản Trung tâm Vật tư này xuất dữ liệu khác mẫu đã biết. Báo người hỗ trợ.")
     at = {k: head.index(v) for k, v in want.items()}
     bm = head.index("bmno") if "bmno" in head else None
+    extra = {"part_no": "maphutung", "order_type": "kieudathang", "reorder": "diemdathanglai", "min_lot": "lodathangtoithieu"}
+    extra = {k: head.index(v) for k, v in extra.items() if v in head}
     rows = []
     for line in table[1:]:
         if len(line) < len(head):
@@ -227,9 +249,15 @@ def fetch(cfg):
         except ValueError:
             continue
         code = clean_code(v[at["code"]])
+        plan = {k: v[i][:60] for k, i in extra.items()}
+        for k in ("reorder", "min_lot"):
+            try:
+                plan[k] = decimal(float(plan[k])) if plan.get(k) else ""
+            except ValueError:
+                plan[k] = ""
         if code:
             rows.append((code, v[at["name"]][:200], v[at["unit"]][:20], qty, v[at["bin"]][:40],
-                         v[bm][:300] if bm is not None else ""))
+                         v[bm][:300] if bm is not None else "", plan))
     if not rows:
         raise StockError("Trung tâm Vật tư chưa có dòng tồn kho nào nên giữ nguyên số cũ.")
     return collect(rows)

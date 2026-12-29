@@ -30,11 +30,11 @@ def _digest(con, cfg, person, subject, intro, reqs, button_all):
         f"<tr><td style='{cell}'><a href='{escape(base)}/phieu/{r['id']}' style='color:#16324f;font-weight:600'>"
         f"{escape(r['code'])}</a></td><td style='{cell}'>{'<b style=color:#b3261e>GẤP</b> ' if r['urgent'] else ''}"
         f"{escape(r['purpose'])}<br><span style='color:#4c6072'>{escape(r['area'])}, {escape(r['requester_name'])}</span></td>"
-        f"<td style='{cell}'>{flow.fmt_date(r['needed_by'])}</td><td style='{cell}'>"
+        f"<td style='{cell}'>{flow.fmt_date(r['created_at'])}</td><td style='{cell}'>"
         f"{r['stage_since'][11:16]} {flow.fmt_date(r['stage_since'])}</td></tr>" for r in reqs)
     table = (f"<table style='border-collapse:collapse;width:100%;font-size:14px;margin:0 0 20px'>"
              f"<tr style='background:#e9edf0'><th style='{cell}'>Phiếu</th><th style='{cell}'>Nội dung</th>"
-             f"<th style='{cell}'>Cần trước</th><th style='{cell}'>Chờ từ</th></tr>{rows}</table>") if reqs else ""
+             f"<th style='{cell}'>Ngày tạo</th><th style='{cell}'>Chờ từ</th></tr>{rows}</table>") if reqs else ""
     html = ("<div style='font-family:Segoe UI,Arial,sans-serif;font-size:15px;line-height:1.5;color:#16324f;max-width:680px'>"
             f"<p style='margin:0 0 16px'>Chào {escape(person['full_name'])},</p><p style='margin:0 0 16px'>{intro}</p>{table}"
             f"<p style='margin:0'><a href='{escape(base)}/phieu?loc=cho-toi' style='display:inline-block;background:#16324f;"

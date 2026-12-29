@@ -5,7 +5,7 @@
 <div class="row between end">
 <h1>{% if loc == 'cho-toi' and not q %}{% if mine %}{{ total }} phiếu cần bạn sửa{% else %}{{ total }} phiếu đang chờ bạn xử lý{% endif %}{% else %}{{ 'Phiếu của tôi' if mine else 'Phiếu đặt vật tư' }}{% endif %}</h1>
 <form class="search" role="search"><input type="hidden" name="loc" value="{{ loc }}">
-<div class="field"><label for="q">Tìm theo số phiếu, mã SAP, mã máy, tên vật tư</label><input id="q" type="search" name="q" value="{{ q }}"></div><button class="btn slim">Tìm</button></form>
+<div class="field"><label for="q">Tìm theo số phiếu, SAP, Description, Part No, Supplier</label><input id="q" type="search" name="q" value="{{ q }}"></div><button class="btn slim">Tìm</button></form>
 </div>
 <div class="row between"><nav class="tabs" aria-label="Lọc phiếu">{% for k, name in tabs %}{% if k != 'cho-toi' or user.role %}<a href="{{ url_for('listing', loc=k, q=q or None) }}" {% if k == loc %}aria-current="true"{% endif %}>{{ 'Cần tôi sửa' if mine and k == 'cho-toi' else name }}</a>{% endif %}{% endfor %}</nav>
 {% if total %}<a href="{{ url_for('export', loc=loc, q=q or None) }}">Tải danh sách này về Excel</a>{% endif %}</div>
@@ -13,12 +13,12 @@
 {% for r in rows %}
 <a class="item" href="{{ url_for('detail', req_id=r.id) }}">
 <div><div class="row" style="gap:4px 10px"><span class="title">{{ r.purpose }}</span>{% if r.urgent %}<span class="tag">Gấp</span>{% endif %}</div>
-<div class="small soft">{{ r.code }}, {{ r.area }} ({{ r.hall }}){% if r.machine %}, máy {{ r.machine }}{% endif %}, {{ r.requester_name }}</div>
-<div class="small">{{ r.first_item }}{% if r.n_items > 1 %} và {{ r.n_items - 1 }} vật tư khác{% endif %}</div>
+<div class="small soft">{{ r.code }}, {{ r.area }} ({{ r.hall }}), {{ r.requester_name }}</div>
+<div class="small">SAP {{ r.codes }}{% if r.n_items > 4 %}…{% endif %}</div>
 {% if r.status == 'open' and r.last_action == 'return' %}<div class="small bad strong">{{ flow.label(r.last_from) }} trả về: {{ r.last_comment }}</div>{% endif %}</div>
 <div><div class="steps" aria-hidden="true">{% for s in range(5) %}<i class="{% if r.status == 'done' or s < r.stage %}ok{% elif r.status == 'open' and s == r.stage %}{{ 'back' if s == 0 else 'now' }}{% endif %}"></i>{% endfor %}</div>
 <div class="small">{% if r.status == 'done' %}{{ flow.track_label(r.states.split('|')) }}{% elif r.status == 'cancelled' %}Đã hủy{% elif r.stage == 0 %}Chờ người yêu cầu sửa{% else %}Chờ {{ flow.label(r.stage) }}{% endif %}</div></div>
-<div class="small"><div class="strong">Cần {{ r.needed_by|ngay }}</div>{% if r.status == 'open' %}<div class="soft">{{ r.stage_since|cho }}</div>{% endif %}</div>
+<div class="small"><div class="strong">Tạo {{ r.created_at|ngay }}</div>{% if r.status == 'open' %}<div class="soft">{{ r.stage_since|cho }}</div>{% endif %}</div>
 </a>
 {% else %}
 <div class="sheet">{% if q %}Không có phiếu nào khớp “{{ q }}”. Thử gõ ít chữ hơn hoặc chọn Tất cả.{% elif loc == 'cho-toi' %}Không có phiếu nào đang chờ bạn.{% elif mine %}Chưa có phiếu nào ở mục này. <a href="{{ url_for('new') }}">Tạo phiếu</a>{% else %}Chưa có phiếu nào ở mục này.{% endif %}</div>

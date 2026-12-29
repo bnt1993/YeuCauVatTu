@@ -128,8 +128,9 @@ def common():
     sql, args = flow.mine_sql(u)
     out["waiting"] = con().execute(f"SELECT COUNT(*) FROM requests r WHERE {sql}", args).fetchone()[0]
     if u["role"] == "warehouse":
+        sql, args = flow.scope_sql(dict(u, is_admin=0))
         out["to_order"] = con().execute(
-            f"SELECT COUNT(*) FROM requests r WHERE r.status='done' AND {flow.TO_ORDER}").fetchone()[0]
+            f"SELECT COUNT(*) FROM requests r WHERE r.status='done' AND {flow.TO_ORDER} AND {sql}", args).fetchone()[0]
     if u["is_admin"]:
         cfg = db.settings(con())
         bad = con().execute("SELECT COUNT(*) FROM mails WHERE status='failed'").fetchone()[0]
@@ -160,7 +161,7 @@ def waited(s):
 
 @app.template_filter("phutrach")
 def halls_text(u):
-    return ", ".join(flow.hall_list(u)) or "Mọi hall"
+    return flow.halls_text(u["halls"], len(db.halls(con())))
 
 
 @app.errorhandler(403)
@@ -310,8 +311,9 @@ def list_query(loc, q):
         like = "%" + re.sub(r"([\\%_])", r"\\\1", q) + "%"
         where += (" AND (r.code LIKE ? ESCAPE '\\' OR r.purpose LIKE ? ESCAPE '\\' OR r.machine LIKE ? ESCAPE '\\' "
                   "OR EXISTS(SELECT 1 FROM items i WHERE i.request_id=r.id AND "
-                  "(i.sap_code LIKE ? ESCAPE '\\' OR i.name LIKE ? ESCAPE '\\')))")
-        args = args + [like] * 5
+                  "(i.sap_code LIKE ? ESCAPE '\\' OR i.name LIKE ? ESCAPE '\\' OR i.part_no LIKE ? ESCAPE '\\' "
+                  "OR i.supplier LIKE ? ESCAPE '\\')))")
+        args = args + [like] * 7
     return where, args
 
 
@@ -332,7 +334,7 @@ def listing():
     rows = con().execute(
         f"""SELECT r.*, u.full_name AS requester_name,
             (SELECT COUNT(*) FROM items WHERE request_id=r.id) AS n_items,
-            (SELECT sap_code || ' ' || name FROM items WHERE request_id=r.id ORDER BY pos LIMIT 1) AS first_item,
+            (SELECT group_concat(sap_code, ', ') FROM (SELECT sap_code FROM items WHERE request_id=r.id ORDER BY pos LIMIT 4)) AS codes,
             (SELECT group_concat(state,'|') FROM items WHERE request_id=r.id) AS states,
             (SELECT action FROM events WHERE request_id=r.id ORDER BY id DESC LIMIT 1) AS last_action,
             (SELECT comment FROM events WHERE request_id=r.id ORDER BY id DESC LIMIT 1) AS last_comment,
@@ -354,26 +356,31 @@ def export():
     wb = Workbook()
     ws = wb.active
     ws.title = "Vật tư"
-    ws.append(["Số phiếu", "Hall", "Khu vực", "Mã máy", "Mã SAP", "Tên vật tư", "Số lượng", "Đơn vị", "Ghi chú", "Mục đích",
-               "Cần trước", "Gấp", "Người yêu cầu", "Ngày tạo", "Trạng thái", "Đặt hàng", "PR/PO", "Dự kiến về"])
+    ws.append(["Số phiếu"] + list(flow.LABELS.values()) + ["Hall", "Gấp", "Người yêu cầu", "Ngày tạo", "Trạng thái",
+                                                          "Đặt hàng", "PR/PO", "Dự kiến về"])
     for c in ws[1]:
         c.font = Font(bold=True)
+
+    def value(key, v):
+        if key in ("qty", "reorder", "min_lot"):
+            return float(v) if v else None
+        return date.fromisoformat(v) if key in ("day", "eta") and v else v
+
     for r in con().execute(
-            f"""SELECT r.*, i.sap_code, i.name, i.qty, i.unit, i.note, i.state, i.po, i.eta, u.full_name AS requester_name
+            f"""SELECT r.code, r.hall, r.urgent, r.created_at, r.status, r.stage, u.full_name AS requester_name,
+                i.state, i.po, i.eta, {','.join('i.' + k for k in flow.LABELS)}
                 FROM requests r JOIN items i ON i.request_id=r.id JOIN users u ON u.id=r.requester_id
                 WHERE {where} ORDER BY r.id, i.pos""", args):
         state = {"done": "Đã duyệt xong", "cancelled": "Đã hủy"}.get(r["status"], f"Chờ {flow.label(r['stage'])}")
-        ws.append([r["code"], r["hall"], r["area"], r["machine"], r["sap_code"], r["name"], float(r["qty"]), r["unit"], r["note"],
-                   r["purpose"], date.fromisoformat(r["needed_by"]), "Gấp" if r["urgent"] else "",
-                   r["requester_name"], date.fromisoformat(r["created_at"][:10]), state,
-                   flow.TRACK[r["state"]] if r["status"] == "done" else "", r["po"],
-                   date.fromisoformat(r["eta"]) if r["eta"] else ""])
+        ws.append([r["code"]] + [value(k, r[k]) for k in flow.LABELS]
+                  + [r["hall"], "Gấp" if r["urgent"] else "", r["requester_name"], date.fromisoformat(r["created_at"][:10]),
+                     state, flow.TRACK[r["state"]] if r["status"] == "done" else "", r["po"], value("eta", r["eta"])])
         for c in ws[ws.max_row]:
             if isinstance(c.value, str):
                 c.data_type = "s"           # chữ người dùng gõ không bao giờ thành công thức
             elif isinstance(c.value, date):
                 c.number_format = "DD/MM/YYYY"
-    for i, w in enumerate([15, 10, 12, 12, 16, 36, 10, 9, 28, 40, 12, 7, 22, 12, 26, 16, 18, 13], 1):
+    for i, w in enumerate([15, 12, 12, 16, 36, 16, 18, 18, 11, 14, 13, 8, 30, 10, 7, 22, 12, 26, 16, 18, 13], 1):
         ws.column_dimensions[ws.cell(1, i).column_letter].width = w
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
@@ -439,57 +446,72 @@ def new_password_hash(pw):
     return generate_password_hash(pw, method="pbkdf2:sha256:2000")
 
 
-def read_form(old_needed_by="", old_codes=()):
+def parse_plan(raw):
+    """Reorder point, Min lot size: để trống được, 0 cũng được."""
+    if raw in ("", "0"):
+        return raw, None
+    return parse_qty(raw)
+
+
+def read_form(old=None, old_items=()):
     """Đọc và kiểm tra phiếu. Trả về (thông tin chung, các dòng, lỗi). g.unknown: các dòng có mã ngoài danh mục."""
     f, errors, items = request.form, [], []
-    g.unknown, catalog = [], stock.has_catalog(con())
-    head = {"purpose": clean(f, "purpose", 200), "needed_by": f.get("needed_by", ""),
-            "machine": clean(f, "machine", 60), "urgent": 1 if f.get("urgent") else 0}
-    head["hall"], head["area"] = places().get(f.get("place", ""), ("", ""))
-    if not head["hall"]:
-        errors.append("Chọn khu vực.")
-    if not head["purpose"]:
-        errors.append("Ghi vật tư dùng để làm gì.")
-    try:
-        need = date.fromisoformat(head["needed_by"])
-        if need < datetime.now(db.VN).date() and head["needed_by"] != old_needed_by:
-            errors.append("Ngày cần vật tư đã qua. Chọn ngày từ hôm nay trở đi.")
-    except ValueError:
-        errors.append("Chọn ngày cần vật tư.")
-    seen = {}
+    g.unknown, catalog, where, seen = [], stock.has_catalog(con()), places(), {}
+    old_codes, units = {i["sap_code"] for i in old_items}, set(db.units(con()))
+    old_units = {i["unit"].upper() for i in old_items}
     for n, key in enumerate(f.getlist("row")[:MAX_ITEMS + 1], 1):
         if not re.fullmatch(r"\d{1,6}", key):
             abort(400)
-        x = {"sap_code": re.sub(r"\s", "", f.get(f"sap_{key}", "")).upper(), "name": clean(f, f"name_{key}", 200),
-             "unit": clean(f, f"unit_{key}", 20), "note": clean(f, f"note_{key}", 200),
-             "keep": [int(v) for v in f.getlist(f"keep_{key}") if v.isascii() and v.isdigit()], "new_photos": [],
+        hall, area = where.get(f.get(f"place_{key}", ""), ("", ""))
+        x = {"day": f.get(f"day_{key}", ""), "hall": hall, "area": area,
+             "sap_code": stock.clean_code(f.get(f"sap_{key}", "")), "name": clean(f, f"name_{key}", 200),
+             "part_no": clean(f, f"part_{key}", 60), "supplier": clean(f, f"supplier_{key}", 80),
+             "order_type": clean(f, f"otype_{key}", 20), "unit": clean(f, f"unit_{key}", 20).upper(),
+             "note": clean(f, f"note_{key}", 200), "new_photos": [],
+             "keep": [int(v) for v in f.getlist(f"keep_{key}") if v.isascii() and v.isdigit()],
              "files": [p for p in request.files.getlist(f"photo_{key}") if p.filename]}
-        qty_raw = f.get(f"qty_{key}", "").strip()
-        if not (x["sap_code"] or x["name"] or qty_raw or x["note"] or x["files"] or x["keep"]):
+        raw = {k: f.get(f"{k}_{key}", "").strip() for k in ("qty", "rop", "mls")}
+        if not (x["sap_code"] or x["name"] or raw["qty"] or x["note"] or x["part_no"] or x["files"] or x["keep"]):
             continue                        # dòng trống
+        bad = []
+        try:
+            date.fromisoformat(x["day"])
+        except ValueError:
+            bad.append("chọn Date")
+        if not hall:
+            bad.append("chọn Area")
         if not re.fullmatch(r"[A-Z0-9][A-Z0-9._/\-]{0,39}", x["sap_code"]):
-            errors.append(f"Dòng {n}: " + ("mã SAP chỉ gồm chữ không dấu, số và . _ - /" if x["sap_code"]
-                                           else "thiếu mã SAP") + ".")
-        elif x["sap_code"] in seen:
-            errors.append(f"Dòng {n}: mã {x['sap_code']} đã có ở dòng {seen[x['sap_code']]}. Gộp số lượng vào một dòng.")
+            bad.append("mã SAP chỉ gồm chữ không dấu, số và . _ - /" if x["sap_code"] else "thiếu mã SAP")
+        elif (x["sap_code"], hall, area) in seen:
+            bad.append(f"mã {x['sap_code']} đã có ở dòng {seen[x['sap_code'], hall, area]}, gộp số lượng vào một dòng")
         elif catalog and x["sap_code"] not in old_codes and not f.get(f"new_{key}") and not stock.known(con(), x["sap_code"]):
             g.unknown.append(key)
-            errors.append(f"Dòng {n}: mã {x['sap_code']} không có trong danh mục. Kiểm tra lại, hoặc tick “Vẫn đặt mã này”.")
-        seen.setdefault(x["sap_code"], n)
+            bad.append(f"mã {x['sap_code']} không có trong danh mục, kiểm tra lại hoặc tick “Vẫn đặt mã này”")
+        seen.setdefault((x["sap_code"], hall, area), n)
         if not x["name"]:
-            errors.append(f"Dòng {n}: thiếu tên vật tư.")
-        x["qty"], err = parse_qty(qty_raw)
-        if err:
-            errors.append(f"Dòng {n}: {err}.")
+            bad.append("thiếu Description")
+        for field, k, label, read in (("qty", "qty", "Qty need to order", parse_qty), ("reorder", "rop", "Reorder point", parse_plan),
+                                      ("min_lot", "mls", "Min lot size", parse_plan)):
+            x[field], err = read(raw[k])
+            if err:
+                bad.append(f"{label}: {err}")
+        m = stock.get(con(), x["sap_code"])
         if not x["unit"]:
-            errors.append(f"Dòng {n}: thiếu đơn vị.")
+            bad.append("chọn Unit")
+        elif x["unit"] not in units | old_units and not (m and m["unit"].upper() == x["unit"]):
+            bad.append(f"Unit “{x['unit']}” không có trong danh sách ({', '.join(db.units(con()))})")
         if len(x["files"]) + len(x["keep"]) > MAX_PHOTOS:
-            errors.append(f"Dòng {n}: tối đa {MAX_PHOTOS} ảnh.")
+            bad.append(f"tối đa {MAX_PHOTOS} ảnh")
+        if bad:
+            errors.append(f"Dòng {n}: {'; '.join(bad)}.")
         items.append(x)
     if not items:
         errors.append("Thêm ít nhất một vật tư.")
     if len(items) > MAX_ITEMS:
         errors.append(f"Mỗi phiếu tối đa {MAX_ITEMS} dòng. Tách thành nhiều phiếu.")
+    halls = {x["hall"] for x in items if x["hall"]}
+    if len(halls) > 1:                      # mỗi hall có Sup và Head riêng
+        errors.append(f"Một phiếu chỉ dùng cho một hall. Tách riêng phiếu cho {', '.join(sorted(halls))}.")
     if not errors:                          # chỉ lưu ảnh khi mọi thứ khác đã đúng
         for n, x in enumerate(items, 1):
             for p in x["files"]:
@@ -500,6 +522,9 @@ def read_form(old_needed_by="", old_codes=()):
                     errors.append(f"Dòng {n}: không đọc được ảnh “{p.filename[:60]}”. Dùng ảnh JPG, PNG hoặc WebP.")
         if errors:
             drop_photos([n for x in items for n in x["new_photos"]])
+    head = {"hall": "".join(halls) if len(halls) == 1 else "", "area": ", ".join(dict.fromkeys(x["area"] for x in items)),
+            "purpose": flow.title(items) if items else "", "urgent": 1 if f.get("urgent") else 0,
+            "needed_by": old["needed_by"] if old else "", "machine": old["machine"] if old else ""}
     return head, items, errors
 
 
@@ -539,8 +564,7 @@ def new():
             mailer.wake.set()
             flash("Đã gửi phiếu. " + told(people))
         return jsonify(url=url_for("detail", req_id=req_id))
-    return render_template("form.html", req=None, items=[], key=uuid.uuid4().hex, places=places(),
-                           machines=known_machines(), first=first_approvers(), many=len(db.halls(con())) > 1)
+    return render_template("form.html", req=None, items=[], key=uuid.uuid4().hex, **form_lists())
 
 
 @app.route("/phieu/<int:req_id>/sua", methods=["GET", "POST"])
@@ -551,7 +575,7 @@ def edit(req_id):
     if not flow.can_edit(g.user, req):
         abort(403)
     if request.method == "POST":
-        head, items, errors = read_form(req["needed_by"], {i["sap_code"] for i in flow.get_items(con(), req_id)})
+        head, items, errors = read_form(req, flow.get_items(con(), req_id))
         if errors:
             return jsonify(errors=errors, unknown=g.unknown), 422
         files = [n for x in items for n in x["new_photos"]]
@@ -567,20 +591,24 @@ def edit(req_id):
         mailer.wake.set()
         flash("Đã gửi lại phiếu. " + told(people))
         return jsonify(url=url_for("detail", req_id=req_id))
-    return render_template("form.html", req=req, items=flow.get_items(con(), req_id), places=places(), key="",
-                           machines=known_machines(), first=first_approvers(), many=len(db.halls(con())) > 1,
+    return render_template("form.html", req=req, items=flow.get_items(con(), req_id), key="", **form_lists(),
                            reason=con().execute("SELECT * FROM events WHERE request_id=? AND action='return' "
                                                 "ORDER BY id DESC", (req_id,)).fetchone())
 
 
-def known_machines():
-    return [r[0] for r in con().execute(
-        "SELECT machine FROM requests WHERE machine<>'' GROUP BY machine ORDER BY MAX(id) DESC LIMIT 200")]
+def form_lists():
+    """Danh sách khu vực và các gợi ý cho trang lập phiếu."""
+    def used(col):
+        return [r[0] for r in con().execute(
+            f"SELECT {col} FROM items WHERE {col}<>'' GROUP BY {col} ORDER BY COUNT(*) DESC LIMIT 200")]
+    types = [r[0] for r in con().execute("SELECT DISTINCT order_type FROM materials WHERE order_type<>'' LIMIT 50")]
+    return dict(places=places(), first=first_approvers(), units=db.units(con()), many=len(db.halls_in_use(con())) > 1, today=db.now()[:10],
+                suppliers=used("supplier"), types=list(dict.fromkeys(types + used("order_type"))))
 
 
 def first_approvers():
     s = flow.first_stage(g.user)
-    return {h: flow.names(flow.receivers(con(), s, h)) for h in db.halls(con())}
+    return {h: flow.names(flow.receivers(con(), s, h)) for h in db.halls_in_use(con())}
 
 
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -589,7 +617,7 @@ XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 @app.get("/phieu/mau-excel")
 def request_template():
     areas = list(dict.fromkeys(a for _, a in places().values()))
-    return send_file(excel.request_template(areas), mimetype=XLSX, as_attachment=True,
+    return send_file(excel.request_template(areas, db.units(con())), mimetype=XLSX, as_attachment=True,
                      download_name="Mau-phieu-dat-vat-tu.xlsx", max_age=0)
 
 
@@ -602,19 +630,19 @@ def read_excel():
     if not file:
         return jsonify(errors=["Chọn file Excel."]), 422
     try:
-        head, items, notes = excel.read_request(file)
+        items = excel.read_request(file)
     except excel.ExcelError as e:
         return jsonify(errors=[str(e)]), 422
     if len(items) > MAX_ITEMS:
         return jsonify(errors=[f"File có {len(items)} dòng, mỗi phiếu tối đa {MAX_ITEMS} dòng. Tách thành nhiều file."]), 422
-    if head.get("area"):
-        found = [k for k, (h, a) in places().items() if excel.norm(a) == excel.norm(head["area"])]
-        if len(found) == 1:
-            head["place"] = found[0]
-        else:
-            notes.append(f"Khu vực “{head['area']}” " + ("có ở nhiều hall" if found else "không có trong danh sách")
-                         + ", chọn lại trong phiếu.")
-    return jsonify(head=head, items=items, notes=notes)
+    notes, where = [], places()
+    for x in items:
+        found = [k for k, (h, a) in where.items() if excel.norm(a) == excel.norm(x["area"])]
+        x["place"] = found[0] if len(found) == 1 else ""
+        if x["area"] and not x["place"]:
+            notes.append(f"Dòng {x['line']}: Area “{x['area']}” " + ("có ở nhiều hall" if found else "không có trong danh sách")
+                         + ", chọn lại.")
+    return jsonify(items=items, notes=notes[:10])
 
 
 @app.get("/api/vat-tu")
@@ -624,6 +652,15 @@ def material():
     m = stock.get(con(), code)
     r = m or con().execute("SELECT name, unit FROM items WHERE sap_code=? ORDER BY id DESC LIMIT 1", (code,)).fetchone()
     out = dict(name=r["name"], unit=r["unit"]) if r else {}
+    # Số liệu đặt hàng: ưu tiên danh mục, thiếu thì lấy từ phiếu gần nhất của mã này.
+    for field, col in (("part", "part_no"), ("supplier", "supplier"), ("otype", "order_type"), ("rop", "reorder"),
+                       ("mls", "min_lot")):
+        value = m[col] if m and col in m.keys() else ""
+        if not value:
+            last = con().execute(f"SELECT {col} FROM items WHERE sap_code=? AND {col}<>'' ORDER BY id DESC LIMIT 1",
+                                 (code,)).fetchone()
+            value = last[0] if last else ""
+        out[field] = flow.qty_input(value) if field in ("rop", "mls") and value else value
     out["unknown"] = bool(code) and m is None and stock.has_catalog(con())
     if m and m["stock"] is not None:
         out["stock"] = f"Tồn {stock.number(m['stock'])} {m['unit']}" + (f" tại {m['bins']}" if m["bins"] else "")
@@ -740,7 +777,7 @@ def act(req_id):
 def users():
     rows = con().execute("SELECT * FROM users ORDER BY active DESC, role='' DESC, role, full_name").fetchall()
     missing = []
-    for h in db.halls(con()):
+    for h in db.halls_in_use(con()):
         for s in range(1, flow.LAST + 1):
             if not flow.approvers(con(), s, h):
                 missing.append(f"{flow.label(s)} ({h})")
@@ -760,7 +797,7 @@ def user_form(uid=None):
     old = con().execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone() if uid else None
     if uid and not old:
         abort(404)
-    errors, halls = [], db.halls(con())
+    errors, halls = [], list(db.halls(con()))
     u = dict(old) if old else dict(username="", full_name="", title="", level="", email="", role="requester",
                                     halls="", is_admin=0, active=1)
     if request.method == "POST":
@@ -769,17 +806,16 @@ def user_form(uid=None):
                  title=clean(f, "title", 80), level=clean(f, "level", 20), email=f.get("email", "").strip(), role=f.get("role", ""),
                  is_admin=1 if f.get("is_admin") else 0, active=1 if (f.get("active") or not old) else 0)
         picked = [h for h in halls if h in f.getlist("halls")]
-        if len(halls) == 1:                 # chỉ có một hall thì không bắt chọn
-            picked = list(halls)
-        u["halls"] = "" if u["role"] in flow.ALL_HALLS or not picked else "|" + "|".join(picked) + "|"
+        everywhere = "*" in f.getlist("halls") or len(picked) == len(halls)
+        u["halls"] = "" if everywhere or not picked else "|" + "|".join(picked) + "|"
         if not u["full_name"] or not re.fullmatch(r"[\w.\-@]{1,40}", u["username"]):
             errors.append("Điền họ tên và ID đăng nhập (chữ, số, dấu chấm, không có dấu cách).")
         if u["role"] and u["role"] not in flow.ROLES:
             abort(400)
         if not u["role"] and not u["is_admin"]:
             errors.append("Chọn vai trò trong quy trình.")
-        if u["role"] in ("sup", "head_hall") and not u["halls"]:
-            errors.append("Chọn hall mà người này duyệt.")
+        if u["role"] and not picked and not everywhere:
+            errors.append("Chọn hall mà người này phụ trách.")
         if u["level"] and u["level"] not in db.levels(con()) and not (old and old["level"] == u["level"]):
             errors.append("Chọn level trong danh sách.")
         if u["email"] and not EMAIL.fullmatch(u["email"]):
@@ -815,7 +851,7 @@ def user_form(uid=None):
                     return redirect(url_for("users"))
                 return render_template("temp_password.html", name=u["full_name"], username=u["username"], pw=pw)
     return render_template("user_form.html", u=u, old=old, errors=errors, halls=halls, levels=db.levels(con()),
-                           picked=flow.hall_list(u)), 422 if errors else 200
+                           picked=flow.hall_list(u), everywhere=not u["halls"] and bool(old or request.method == "POST" and not any("Chọn hall" in e for e in errors))), 422 if errors else 200
 
 
 @app.post("/quan-tri/tai-khoan/<int:uid>/mat-khau")
@@ -844,7 +880,7 @@ STAFF_KEYS = ("username", "full_name", "title", "level", "role", "email", "hall"
 
 def check_staff(rows):
     """Kiểm tra từng dòng và so với tài khoản đang có. Trả về (người mới, người thay đổi, số giữ nguyên, lỗi)."""
-    halls, levels = list(db.halls(con())), db.levels(con())
+    halls, levels, in_use = list(db.halls(con())), db.levels(con()), db.halls_in_use(con())
     have = {u["username"].lower(): u for u in con().execute("SELECT * FROM users")}
     new, changed, same, errors, seen = [], [], 0, [], {}
     for x in rows:
@@ -867,25 +903,32 @@ def check_staff(rows):
             bad.append(f"vai trò “{x['role']}” không có trong mẫu" if x["role"] else "thiếu vai trò")
         if x["email"] and not EMAIL.fullmatch(x["email"]):
             bad.append(f"mail “{x['email']}” chưa đúng")
+        everywhere = excel.norm(x["hall"]) in ("ca2", "ca2hall", "cahai", "cahaihall", "tatca", "moihall", "all")
         hall = next((h for h in halls if excel.norm(h) == excel.norm(x["hall"])), "") if x["hall"] else ""
         number = re.search(r"hall(\d+)$", excel.norm(x["role"]))      # ví dụ "Head hall 1"
-        if x["hall"] and not hall:
+        if x["hall"] and not hall and not everywhere:
             bad.append(f"hall “{x['hall']}” chưa có trong Cài đặt")
         elif number and not hall:
             hall = next((h for h in halls if excel.norm(h) == f"hall{number[1]}"), "")
             if not hall:
                 bad.append(f"Hall {number[1]} chưa có trong Cài đặt")
         old = have.get(uid)
-        if not hall and len(halls) == 1:
-            hall = halls[0]
-        if role in ("sup", "head_hall") and not hall and not (old and old["halls"]):
-            bad.append("thiếu hall")
+        if x["hall"] or hall:
+            covered = "" if everywhere else f"|{hall}|"
+        elif old:                           # file không ghi Hall: giữ phân quyền đang có
+            covered = old["halls"]
+        elif role in ("warehouse", "head_maint"):
+            covered = ""
+        else:                               # mới dùng một hall thì mặc định là hall đó
+            covered = f"|{in_use[0]}|" if len(in_use) == 1 else None
+        if covered is None:
+            bad.append("thiếu Hall")
         if bad:
             errors.append(f"Dòng {x['line']}: {', '.join(bad)}.")
             continue
         rec = {"username": old["username"] if old else x["username"], "full_name": x["full_name"], "title": x["title"],
                "level": x["level"], "role": role, "email": x["email"] or (old["email"] if old else ""),
-               "halls": "" if role in flow.ALL_HALLS else f"|{hall}|" if hall else (old["halls"] if old else "")}
+               "halls": covered}
         if not old:
             new.append(rec)
         else:
@@ -920,7 +963,7 @@ def staff_import():
         return render_template("staff_import.html", more=max(0, len(errors) - 30), errors=errors[:30]), 422
     if not request.form.get("rows"):
         no_mail = [x["full_name"] for x in new + changed if x["role"] in flow.APPROVER_ROLES and not x["email"]]
-        return render_template("staff_preview.html", new=new, changed=changed, same=same, no_mail=no_mail,
+        return render_template("staff_preview.html", new=new, changed=changed, same=same, no_mail=no_mail, total=len(db.halls(con())),
                                rows=json.dumps(rows, ensure_ascii=False))
     created = [(x["username"], x["full_name"], temp_password()) for x in new]
     hashes = [new_password_hash(pw) for _, _, pw in created]
@@ -966,7 +1009,7 @@ def config():
             halls = db.parse_halls(f.get("halls", ""))
         except ValueError:
             halls = None
-            errors.append("Ghi mỗi hall một dòng, dạng “Hall 1: KS, VK, TOOLROOM”.")
+            errors.append("Ghi mỗi hall một dòng, dạng “Hall 1: KS, VK, TOOLROOM”. Ít nhất một hall có khu vực.")
         if not re.fullmatch(r"https?://[^\s/]+(/\S*)?", new_cfg["base_url"]):
             errors.append("Địa chỉ phần mềm phải bắt đầu bằng http:// hoặc https://.")
         if new_cfg["mail_mode"] not in ("off", "graph", "smtp") or new_cfg["smtp_security"] not in ("starttls", "ssl", "none"):
@@ -992,8 +1035,10 @@ def config():
         elif new_cfg["stock_url"] and not (new_cfg["stock_user"] and (f.get("stock_pass") or cfg.get("stock_pass"))):
             errors.append("Điền tài khoản và mật khẩu để kết nối Trung tâm Vật tư.")
         levels = db.parse_levels(f.get("levels", ""))
-        if not levels or len(",".join(levels)) > 250 or any('"' in x for x in levels):
-            errors.append("Ghi các level, cách nhau bằng dấu phẩy.")
+        units = [x.upper() for x in db.parse_levels(f.get("units", ""))]
+        for name, values in (("level", levels), ("đơn vị", units)):
+            if not values or len(",".join(values)) > 250 or any('"' in x or len(x) > 20 for x in values):
+                errors.append(f"Ghi các {name}, cách nhau bằng dấu phẩy.")
         if new_cfg["mail_mode"] == "graph" and not (new_cfg["graph_tenant"] and new_cfg["graph_client"]
                                                     and (f.get("graph_secret") or cfg.get("graph_secret"))):
             errors.append("Điền đủ Tenant ID, Client ID và Client secret.")
@@ -1005,6 +1050,7 @@ def config():
                     db.set_setting(con(), k, v)
                 db.set_setting(con(), "halls", "\n".join(f"{h}: {', '.join(a)}" for h, a in halls.items()))
                 db.set_setting(con(), "levels", ", ".join(levels))
+                db.set_setting(con(), "units", ", ".join(units))
                 for k in SECRETS:           # để trống = giữ mật khẩu cũ
                     if f.get(k):
                         db.set_setting(con(), k, f[k].strip() if k == "graph_secret" else f[k])
@@ -1012,7 +1058,7 @@ def config():
             jobs.sync_now.set()
             flash("Đã lưu cài đặt.")
             return redirect(url_for("config"))
-        cfg = dict(cfg, **new_cfg, halls=f.get("halls", ""), levels=f.get("levels", ""))
+        cfg = dict(cfg, **new_cfg, halls=f.get("halls", ""), levels=f.get("levels", ""), units=f.get("units", ""))
     has = {k: bool(cfg.get(k)) for k in SECRETS}
     return render_template("config.html", c=cfg, has=has, errors=errors), 422 if errors else 200
 

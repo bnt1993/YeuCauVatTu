@@ -12,8 +12,9 @@ HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resol
 DATA = Path(os.environ.get("VATTU_DATA") or HOME / "data")
 DB_FILE = DATA / "vattu.db"
 PHOTOS = DATA / "photos"
-DEFAULT_HALLS = "Hall 1: KS, VK, TOOLROOM"
+DEFAULT_HALLS = "Hall 1: KS, VK, TOOLROOM\nHall 2:"      # Hall 2 chưa có khu vực: phân quyền trước được, chưa đặt vật tư
 REMIND = {"remind_urgent": "4", "remind_normal": "24", "remind_from": "6", "remind_to": "22"}
+DEFAULT_UNITS = "PC, PAK, M, L, ROL, CAR"
 DEFAULT_LEVELS = "9, 12, 13, 14, 16"      # cấp bậc nhân viên
 VN = timezone(timedelta(hours=7))
 
@@ -63,7 +64,14 @@ CREATE TABLE IF NOT EXISTS items(
   note TEXT NOT NULL DEFAULT '',
   state TEXT NOT NULL DEFAULT '',            -- đặt hàng sau khi duyệt: '', ordered, arrived, delivered, dropped
   po TEXT NOT NULL DEFAULT '',
-  eta TEXT NOT NULL DEFAULT '');
+  eta TEXT NOT NULL DEFAULT '',
+  day TEXT NOT NULL DEFAULT '',
+  area TEXT NOT NULL DEFAULT '',
+  part_no TEXT NOT NULL DEFAULT '',
+  supplier TEXT NOT NULL DEFAULT '',
+  order_type TEXT NOT NULL DEFAULT '',
+  reorder TEXT NOT NULL DEFAULT '',
+  min_lot TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_items_req ON items(request_id);
 CREATE INDEX IF NOT EXISTS ix_items_sap ON items(sap_code);
 CREATE TABLE IF NOT EXISTS photos(
@@ -102,7 +110,11 @@ CREATE TABLE IF NOT EXISTS materials(
   bins TEXT NOT NULL DEFAULT '',
   machines TEXT NOT NULL DEFAULT '',
   search TEXT NOT NULL,
-  stock_at TEXT NOT NULL DEFAULT '');
+  stock_at TEXT NOT NULL DEFAULT '',
+  part_no TEXT NOT NULL DEFAULT '',
+  order_type TEXT NOT NULL DEFAULT '',
+  reorder TEXT NOT NULL DEFAULT '',
+  min_lot TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS mails(
   id INTEGER PRIMARY KEY,
   request_id INTEGER REFERENCES requests(id),
@@ -133,6 +145,8 @@ def connect():
 
 
 ADDED = [("requests", "last_remind"), ("items", "state"), ("items", "po"), ("items", "eta"), ("events", "for_name")]
+LINE_ADDED = ("day", "area", "part_no", "supplier", "order_type", "reorder", "min_lot")
+ADDED += [("items", c) for c in LINE_ADDED] + [("materials", c) for c in ("part_no", "order_type", "reorder", "min_lot")]
 
 
 def migrate(con):
@@ -140,7 +154,8 @@ def migrate(con):
     cols = {r["name"] for r in con.execute("PRAGMA table_info(requests)")}
     if not cols:
         return
-    missing = [(t, c) for t, c in ADDED if c not in {r["name"] for r in con.execute(f"PRAGMA table_info({t})")}]
+    have = {t: {r["name"] for r in con.execute(f"PRAGMA table_info({t})")} for t, _ in ADDED}
+    missing = [(t, c) for t, c in ADDED if have[t] and c not in have[t]]
     if not missing:
         return
     (DATA / "backup").mkdir(exist_ok=True)
@@ -152,6 +167,9 @@ def migrate(con):
     with write(con):
         for table, col in missing:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+        if ("items", "day") in missing:         # phiếu cũ ghi ngày và khu vực chung cho cả phiếu
+            con.execute("UPDATE items SET day=(SELECT substr(created_at,1,10) FROM requests r WHERE r.id=request_id), "
+                        "area=(SELECT area FROM requests r WHERE r.id=request_id)")
 
 
 def _halls_from_v1(con):
@@ -175,6 +193,9 @@ def init():
     con.executescript(SCHEMA)
     con.execute("INSERT OR IGNORE INTO settings VALUES('halls',?)", (DEFAULT_HALLS,))
     con.execute("INSERT OR IGNORE INTO settings VALUES('levels',?)", (DEFAULT_LEVELS,))
+    if con.execute("INSERT OR IGNORE INTO settings VALUES('co_hall_2','1')").rowcount and len(halls(con)) == 1:
+        set_setting(con, "halls", settings(con)["halls"] + "\nHall 2:")      # bản trước chỉ có một hall
+    con.execute("INSERT OR IGNORE INTO settings VALUES('units',?)", (DEFAULT_UNITS,))
     con.executemany("INSERT OR IGNORE INTO settings VALUES(?,?)", REMIND.items())
     con.close()
 
@@ -201,18 +222,18 @@ def set_setting(con, key, value):
 
 
 def parse_halls(text):
-    """'Hall 1: KS, VK' mỗi dòng một hall -> {'Hall 1': ['KS', 'VK']}. Sai dạng thì báo ValueError."""
+    """'Hall 1: KS, VK' mỗi dòng một hall -> {'Hall 1': ['KS', 'VK']}. Hall chưa dùng thì để trống sau dấu hai chấm."""
     out = {}
     for line in text.splitlines():
         if not line.strip():
             continue
-        name, _, areas = line.partition(":")
+        name, colon, areas = line.partition(":")
         name = " ".join(name.split())
         areas = list(dict.fromkeys(" ".join(a.split()) for a in areas.split(",") if a.strip()))
-        if not name or not areas or name in out or any(len(x) > 40 or re.search(r'[|"]', x) for x in [name] + areas):
+        if not name or not colon or name in out or any(len(x) > 40 or re.search(r'[|"]', x) for x in [name] + areas):
             raise ValueError(line)
         out[name] = areas
-    if not out:
+    if not any(out.values()):
         raise ValueError(text)
     return out
 
@@ -221,8 +242,16 @@ def halls(con):
     return parse_halls(settings(con)["halls"])
 
 
+def halls_in_use(con):
+    return [h for h, areas in halls(con).items() if areas]
+
+
 def parse_levels(text):
     return list(dict.fromkeys(" ".join(x.split()) for x in text.split(",") if x.strip()))
+
+
+def units(con):
+    return [x.upper() for x in parse_levels(settings(con)["units"])]
 
 
 def levels(con):

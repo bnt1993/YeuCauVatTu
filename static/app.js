@@ -30,7 +30,7 @@ if (mode) {
 const role = document.querySelector("[data-role]");
 if (role) {
   const box = document.querySelector("[data-halls]");
-  const sync = () => { if (box) box.hidden = !["requester", "sup", "head_hall"].includes(role.value); };
+  const sync = () => { if (box) box.hidden = !role.value; };
   role.addEventListener("change", sync);
   sync();
 }
@@ -43,19 +43,32 @@ if (form) {
   const errors = form.querySelector("[data-errors]");
   const send = form.querySelector("[data-send]");
   const picked = new Map();             // khóa dòng -> danh sách ảnh mới
-  let next = lines.children.length;
+  const rows = () => [...lines.querySelectorAll("[data-line]")];
+  const COLS = ["day", "place", "sap", "name", "part", "supplier", "qty", "otype", "rop", "mls", "unit", "note"];
+  let next = rows().length;
   let busy = 0;
   let dirty = false;
 
   const keyOf = (line) => line.querySelector("[name=row]").value;
   const cell = (line, name) => line.querySelector(`[name=${name}_${keyOf(line)}]`);
-  const isEmpty = (line) => ["sap", "name", "qty", "note"].every((n) => !cell(line, n).value.trim()) && !line.querySelector(".pic");
+  // Ô chọn Unit: đơn vị của mã trong SAP nằm ngoài danh sách thì thêm vào để không mất số liệu.
+  function put(line, name, value) {
+    const box = cell(line, name);
+    if (name === "unit" && value) {
+      value = value.toUpperCase();
+      if (![...box.options].some((o) => o.value === value)) box.add(new Option(value, value));
+    }
+    box.value = value;
+  }
+  const isEmpty = (line) => ["sap", "name", "part", "supplier", "qty", "note"].every((n) => !cell(line, n).value.trim()) && !line.querySelector(".pic");
 
   function addLine() {
-    const box = document.createElement("div");
+    const last = rows().at(-1);
+    const box = document.createElement("table");
     box.innerHTML = tpl.innerHTML.replaceAll("KEY", String(next++));
-    const line = box.firstElementChild;
+    const line = box.querySelector("[data-line]");
     lines.append(line);
+    if (last) for (const n of ["day", "place"]) cell(line, n).value = cell(last, n).value;   // thường cùng ngày, cùng khu vực
     return line;
   }
 
@@ -80,8 +93,9 @@ if (form) {
       if (m.stock) notes.push(Object.assign(document.createElement("div"), { className: "strong", textContent: m.stock }));
       for (const d of m.dup) notes.push(Object.assign(document.createElement("div"), { className: "dup", textContent: "Đang đặt ở " + d }));
       info(line).replaceChildren(...notes);
-      if (m.name && !cell(line, "name").value.trim()) cell(line, "name").value = m.name;
-      if (m.unit && !cell(line, "unit").value.trim()) cell(line, "unit").value = m.unit;
+      for (const n of ["name", "unit", "part", "supplier", "otype", "rop", "mls"]) {
+        if (m[n] && !cell(line, n).value.trim()) put(line, n, m[n]);
+      }
     } catch { /* mất mạng: người dùng tự gõ tên */ }
   }
 
@@ -138,6 +152,7 @@ if (form) {
   form.addEventListener("input", () => { dirty = true; errors.hidden = true; });
   form.addEventListener("change", (e) => {
     const line = e.target.closest("[data-line]");
+    if (e.target.matches("select")) syncHall();
     if (e.target.matches("[data-sap]")) lookup(line);
     if (e.target.matches("[data-pick]")) {
       dirty = true;
@@ -153,19 +168,20 @@ if (form) {
       picked.delete(keyOf(line));
       line.remove();
       dirty = true;
-      if (!lines.children.length) addLine();
+      if (!rows().length) addLine();
     }
   });
 
   // Gợi ý mã khi gõ mã SAP hoặc tên vật tư.
   let timer;
   let asked = 0;
-  const closeSuggest = () => { asked++; clearTimeout(timer); form.querySelectorAll(".suggest").forEach((b) => b.remove()); };
+  const closeSuggest = () => { asked++; clearTimeout(timer); document.querySelectorAll(".suggest").forEach((b) => b.remove()); };
   function choose(line, m) {
     closeSuggest();
     cell(line, "sap").value = m.code;
     cell(line, "name").value = m.name;
-    cell(line, "unit").value = m.unit;
+    put(line, "unit", m.unit);
+    for (const n of ["part", "supplier", "otype", "rop", "mls"]) cell(line, n).value = "";
     dirty = true;
     lookup(line);
     cell(line, "qty").focus();
@@ -193,13 +209,19 @@ if (form) {
           b.addEventListener("click", () => choose(line, m));
           box.append(b);
         }
-        input.parentElement.append(box);
+        document.body.append(box);
+        const at = input.getBoundingClientRect();
+        const below = innerHeight - at.bottom;
+        box.style.left = Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8)) + "px";
+        if (below < box.offsetHeight + 8 && at.top > below) box.style.bottom = innerHeight - at.top + 2 + "px";
+        else box.style.top = at.bottom + 2 + "px";
       } catch { /* mất mạng: vẫn gõ tay được */ }
     }, 200);
   });
   form.addEventListener("focusout", (e) => { if (e.target.matches("[data-suggest]")) closeSuggest(); });
+  addEventListener("scroll", (e) => { if (!e.target.classList?.contains("suggest")) closeSuggest(); }, true);
   form.addEventListener("keydown", (e) => {
-    const box = e.target.matches("[data-suggest]") && e.target.parentElement.querySelector(".suggest");
+    const box = e.target.matches("[data-suggest]") && document.querySelector(".suggest");
     if (!box) return;
     const all = [...box.children];
     const at = all.findIndex((b) => b.classList.contains("on"));
@@ -214,21 +236,39 @@ if (form) {
     } else if (e.key === "Escape") closeSuggest();
   });
 
-  // Dán nhiều ô từ Excel: mã, tên, số lượng, đơn vị, ghi chú.
+  // Dán một vùng ô từ Excel, bắt đầu từ ô đang chọn, như trong bảng tính.
+  const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().replace(/[^a-z0-9]/g, "");
+  function fill(line, name, value) {
+    const box = cell(line, name);
+    if (name === "day") {
+      const m = value.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/);
+      value = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : value;
+      if (/^\d{4}-\d\d-\d\d$/.test(value)) box.value = value;
+    } else if (name === "place") {
+      const o = [...box.options].find((x) => x.value && plain(x.textContent) === plain(value)) ||
+        [...box.options].find((x) => x.value && plain(x.value.split("|")[1]) === plain(value));
+      box.value = o ? o.value : "";
+    } else put(line, name, value);
+  }
   form.addEventListener("paste", (e) => {
-    if (!e.target.matches("[data-sap]")) return;
+    const from = e.target.name && COLS.indexOf(e.target.name.replace(/_\d+$/, ""));
+    if (from === undefined || from < 0) return;
     const text = e.clipboardData.getData("text/plain").replace(/\r/g, "").replace(/\n+$/, "");
     if (!/[\t\n]/.test(text)) return;
     e.preventDefault();
+    closeSuggest();
     dirty = true;
     let line = e.target.closest("[data-line]");
     for (const raw of text.split("\n").filter((t) => t.trim()).slice(0, 60)) {
       const v = raw.split("\t").map((t) => t.trim());
+      if (plain(v[0]) === plain(COLS[from]) || /^(date|sap)$/i.test(v[0])) continue;      // dòng tiêu đề
       if (!line) line = addLine();
-      ["sap", "name", "qty", "unit", "note"].forEach((n, i) => { if (v[i]) cell(line, n).value = v[i]; });
+      v.slice(0, COLS.length - from).forEach((t, i) => { if (t) fill(line, COLS[from + i], t); });
       lookup(line);
-      line = line.nextElementSibling && isEmpty(line.nextElementSibling) ? line.nextElementSibling : null;
+      const after = rows()[rows().indexOf(line) + 1];
+      line = after && (from > 2 || isEmpty(after)) ? after : null;
     }
+    syncHall();
   });
 
   // Nhập từ file Excel theo mẫu: máy chủ đọc file, ở đây chỉ điền vào phiếu.
@@ -247,16 +287,14 @@ if (form) {
       const r = await fetch("/phieu/doc-excel", { method: "POST", body: data, headers: { "X-Requested-With": "fetch" } });
       const j = await r.json();
       if (!r.ok) { showErrors(j.errors); return; }
-      const h = j.head;
-      ["place", "machine", "purpose", "needed_by"].forEach((n) => { if (h[n]) form.elements[n].value = h[n]; });
-      if ("urgent" in h) form.elements.urgent.checked = h.urgent;
-      syncHall();
-      for (const l of [...lines.children]) if (isEmpty(l)) l.remove();
+      for (const l of rows()) if (isEmpty(l)) l.remove();
       for (const it of j.items) {
         const line = addLine();
-        for (const n of ["sap", "name", "qty", "unit", "note"]) cell(line, n).value = it[n];
+        for (const n of COLS) if (it[n] || !["day", "place"].includes(n)) put(line, n, it[n]);
+        if (it.area && !it.place) cell(line, "place").value = "";
         if (it.sap) lookup(line);
       }
+      syncHall();
       dirty = true;
       imported.textContent = [`Đã nhập ${j.items.length} dòng từ ${file.name}. Kiểm tra lại rồi bấm gửi.`, ...j.notes].join(" ");
       imported.classList.toggle("warn", j.notes.length > 0);
@@ -271,15 +309,13 @@ if (form) {
     if (e.key === "Enter" && e.target.matches("input:not([type=file])")) e.preventDefault();
   });
 
-  for (const l of lines.children) if (cell(l, "sap").value) lookup(l);
+  for (const l of rows()) if (cell(l, "sap").value) lookup(l);
 
-  const hall = form.elements.place;
   const who = form.querySelector("[data-who]");
   const syncHall = () => {
-    const names = hall.selectedOptions[0]?.dataset.first;
+    const names = rows().map((l) => cell(l, "place").selectedOptions[0]?.dataset.first).find(Boolean);
     who.textContent = names ? `Người duyệt đầu tiên: ${names}.` : "";
   };
-  hall.addEventListener("change", syncHall);
   syncHall();
 
   form.addEventListener("submit", async (e) => {
@@ -295,7 +331,7 @@ if (form) {
       const j = await r.json();
       if (r.ok) { dirty = false; location.assign(j.url); return; }
       showErrors(j.errors);
-      for (const l of lines.children) if ((j.unknown || []).includes(keyOf(l))) l.querySelector("[data-new]").hidden = false;
+      for (const l of rows()) if ((j.unknown || []).includes(keyOf(l))) l.querySelector("[data-new]").hidden = false;
     } catch {
       showErrors(["Không kết nối được tới máy chủ. Phiếu chưa chắc đã gửi, kiểm tra mạng rồi bấm gửi lại. Bấm lại không tạo phiếu trùng."]);
     }

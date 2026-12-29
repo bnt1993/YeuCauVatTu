@@ -5,7 +5,8 @@
 <form class="stack" style="gap:24px" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
 <section class="sheet stack"><h2>Chung</h2>
 <div class="field"><label for="bu">Địa chỉ phần mềm, dùng cho đường dẫn trong mail</label><input id="bu" name="base_url" type="text" value="{{ c.base_url }}"><span class="small soft">Mọi người phải mở được địa chỉ này. Nhờ IT giữ cố định IP của máy, hoặc dùng tên máy.</span></div>
-<div class="field"><label for="ha">Hall và khu vực</label><textarea id="ha" name="halls" rows="3">{{ c.halls }}</textarea><span class="small soft">Mỗi hall một dòng, dạng: Hall 1: KS, VK, TOOLROOM. Khi dùng cho hall 2, thêm một dòng ở đây rồi thêm Sup và Head của hall đó.</span></div>
+<div class="field"><label for="ha">Hall và khu vực</label><textarea id="ha" name="halls" rows="3">{{ c.halls }}</textarea><span class="small soft">Mỗi hall một dòng, dạng: Hall 1: KS, VK, TOOLROOM. Hall chưa dùng thì để trống sau dấu hai chấm. Khi dùng cho Hall 2, ghi các khu vực của hall đó vào đây.</span></div>
+<div class="field"><label for="un">Đơn vị (Unit), cách nhau bằng dấu phẩy</label><input id="un" name="units" type="text" value="{{ c.units }}"></div>
 <div class="field"><label for="lv">Level nhân viên, cách nhau bằng dấu phẩy</label><input id="lv" name="levels" type="text" value="{{ c.levels }}"></div></section>
 <section class="sheet stack"><h2>Nhắc duyệt</h2><p class="small soft">Phiếu chờ quá số giờ này thì gửi mail nhắc, lặp lại cho tới khi được xử lý. Ghi 0 để tắt.</p>
 <div class="head-grid"><div class="field" style="grid-column:span 3"><label for="r1">Phiếu gấp, sau (giờ)</label><input id="r1" name="remind_urgent" type="number" min="0" value="{{ c.remind_urgent }}"></div>
