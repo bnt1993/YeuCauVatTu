@@ -50,3 +50,47 @@ jobs:
           Get-NetFirewallRule -DisplayName DatVatTu | Select-Object DisplayName, Enabled, Profile
           powershell -NoProfile -ExecutionPolicy Bypass -File .\may-chu.ps1 -Remove
           if ($LASTEXITCODE -ne 0 -or (Get-ScheduledTask DatVatTu -ErrorAction SilentlyContinue)) { throw 'Khong tat duoc' }
+      - name: Đóng gói .exe
+        run: |
+          pip install pyinstaller
+          python dong_goi.py
+          Get-ChildItem dist/DatVatTu | Select-Object Name, Length
+      - name: Chạy toàn bộ kiểm tra trên DatVatTu.exe
+        run: |
+          $env:VATTU_EXE = "$PWD\dist\DatVatTu\DatVatTu.exe"
+          python tests/kiem_tra.py
+      - name: Bấm đúp bản chạy thử, rồi chạy nền bản thật
+        shell: powershell
+        run: |
+          # Thư mục khác, không có Python trong PATH: giống máy của người dùng
+          $dir = 'C:\Dat vat tu'
+          Copy-Item dist\DatVatTu $dir -Recurse
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          Start-Process "$dir\DatVatTu-ChayThu.exe"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep 1
+            try { $r = Invoke-WebRequest 'http://localhost:8081/dang-nhap' -UseBasicParsing -SessionVariable s; $ok = $true } catch { }
+          }
+          if (-not $ok) { throw 'Ban chay thu khong len' }
+          "Ban chay thu len sau $i giay"
+          $csrf = [regex]::Match($r.Content, 'name="csrf" value="(\w+)"').Groups[1].Value
+          $r = Invoke-WebRequest 'http://localhost:8081/dang-nhap' -UseBasicParsing -WebSession $s -Method Post -Body @{ csrf = $csrf; username = 'nhanvien'; password = 'thu12345' }
+          if ($r.Content -notmatch 'data-suggest|loc=') { throw 'Khong dang nhap duoc ban thu' }
+          if (-not (Test-Path "$dir\data-mau\vattu.db")) { throw 'Du lieu khong nam canh file exe' }
+          Get-Process DatVatTu-ChayThu | Stop-Process -Force
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1"
+          if ($LASTEXITCODE -ne 0) { Get-ScheduledTaskInfo DatVatTu; Get-Content "$dir\data\vattu.log" -ErrorAction SilentlyContinue; throw 'Khong chay nen duoc' }
+          $id = (Get-NetTCPConnection -LocalPort 8080 -State Listen).OwningProcess | Select-Object -First 1
+          $owner = (Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$id") -MethodName GetOwner).User
+          "Chay bang tai khoan: $owner"
+          if ($owner -ne 'LOCAL SERVICE' -or -not (Test-Path "$dir\data\vattu.db")) { throw 'Sai tai khoan hoac thu muc du lieu' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$dir\may-chu.ps1" -Remove
+          Start-Sleep 3
+          if (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue) { throw 'Tat roi ma van chay' }
+          "Da tat han"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DatVatTu-exe
+          path: dist/DatVatTu
+          retention-days: 30

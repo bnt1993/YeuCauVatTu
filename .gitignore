@@ -1,4 +1,7 @@
 __pycache__/
+build/
+dist/
+*.spec
 *.pyc
 .venv/
 # Dữ liệu thật, ảnh và mật khẩu gửi mail: không bao giờ đưa lên GitHub

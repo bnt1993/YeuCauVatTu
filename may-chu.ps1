@@ -16,18 +16,23 @@ if ($Remove) {
     exit 0
 }
 
+$exe = Join-Path $dir 'DatVatTu.exe'      # ban dong goi, khong can Python
+$packed = Test-Path $exe
 $python = Join-Path $dir '.venv\Scripts\python.exe'
-if (-not (Test-Path $python)) {
+if (-not $packed -and -not (Test-Path $python)) {
     Write-Host 'Hay mo CHAY-PHAN-MEM.bat mot lan de cai dat truoc, roi chay lai file nay.'
     exit 1
 }
 Start-Sleep -Seconds 2
 if (Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue) {
-    Write-Host "Cong $port dang duoc dung. Dong cua so CHAY-PHAN-MEM roi chay lai file nay."
+    Write-Host "Cong $port dang duoc dung. Dong cua so den cua phan mem roi chay lai file nay."
     exit 1
 }
 
-$base = ((Get-Content (Join-Path $dir '.venv\pyvenv.cfg')) -match '^home\s*=' | Select-Object -First 1) -replace '^home\s*=\s*', ''
+$base = $dir
+if (-not $packed) {
+    $base = ((Get-Content (Join-Path $dir '.venv\pyvenv.cfg')) -match '^home\s*=' | Select-Object -First 1) -replace '^home\s*=\s*', ''
+}
 if ($base -like '*\WindowsApps*') {
     Write-Host 'Python cai tu Microsoft Store khong chay nen duoc.'
     Write-Host 'Cai Python tu python.org, xoa thu muc .venv, mo lai CHAY-PHAN-MEM.bat roi chay lai file nay.'
@@ -40,7 +45,11 @@ foreach ($grant in @(@($base, 'RX'), @($dir, 'RX'), @($data, 'M'))) {
     if ($LASTEXITCODE -ne 0) { Write-Host "Chua cap duoc quyen cho $($grant[0]). Van tiep tuc." }
 }
 
-$action = New-ScheduledTaskAction -Execute $python -Argument '-X utf8 app.py' -WorkingDirectory $dir
+if ($packed) {
+    $action = New-ScheduledTaskAction -Execute $exe -Argument '--khong-mo-web' -WorkingDirectory $dir
+} else {
+    $action = New-ScheduledTaskAction -Execute $python -Argument '-X utf8 app.py' -WorkingDirectory $dir
+}
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $principal = New-ScheduledTaskPrincipal -UserId 'LOCALSERVICE' -LogonType ServiceAccount
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 999 `

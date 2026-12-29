@@ -1,8 +1,10 @@
 """Bản chạy thử: có sẵn tài khoản mẫu, dữ liệu riêng, chỉ mở được trên chính máy này."""
 import os
+import sys
 from pathlib import Path
 
-os.environ["VATTU_DATA"] = str(Path(__file__).resolve().parent / "data-mau")
+HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+os.environ["VATTU_DATA"] = str(HOME / "data-mau")
 os.environ.setdefault("VATTU_PORT", "8081")
 
 import app  # noqa: E402

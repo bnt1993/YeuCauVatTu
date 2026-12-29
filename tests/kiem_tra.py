@@ -32,9 +32,9 @@ class H(BaseHTTPRequestHandler):
         s.send_response(code); s.send_header('Content-Length',str(len(d))); s.end_headers(); s.wfile.write(d)
 srv=HTTPServer(('127.0.0.1',9911),H); threading.Thread(target=srv.serve_forever,daemon=True).start()
 env=dict(os.environ,PYTHONUTF8='1',VATTU_DATA=D,VATTU_PORT='8099',VATTU_LOGIN_URL='http://127.0.0.1:9911',VATTU_GRAPH_URL='http://127.0.0.1:9911',NO_PROXY='127.0.0.1,localhost',no_proxy='127.0.0.1,localhost')
-p=subprocess.Popen([sys.executable,'app.py'],cwd=A,env=env,stdout=open(LOG,'w'),stderr=subprocess.STDOUT)
+p=subprocess.Popen([os.environ['VATTU_EXE'],'--khong-mo-web'] if os.environ.get('VATTU_EXE') else [sys.executable,'app.py'],cwd=A,env=env,stdout=open(LOG,'w'),stderr=subprocess.STDOUT)
 U='http://127.0.0.1:8099'
-for _ in range(50):
+for _ in range(150):
     try: requests.get(U+'/',timeout=1); break
     except Exception: time.sleep(.2)
 n=0

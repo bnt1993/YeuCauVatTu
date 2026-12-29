@@ -2,11 +2,14 @@
 import os
 import re
 import sqlite3
+import sys
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-DATA = Path(os.environ.get("VATTU_DATA") or Path(__file__).resolve().parent / "data")
+# Bản .exe tự giải nén vào thư mục tạm, nên dữ liệu phải nằm cạnh file .exe chứ không cạnh mã nguồn.
+HOME = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
+DATA = Path(os.environ.get("VATTU_DATA") or HOME / "data")
 DB_FILE = DATA / "vattu.db"
 PHOTOS = DATA / "photos"
 DEFAULT_HALLS = "Hall 1: KS, VK, TOOLROOM"

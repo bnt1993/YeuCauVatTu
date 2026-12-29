@@ -40,4 +40,6 @@ Thư mục `data` chứa phiếu, ảnh, tài khoản và mật khẩu gửi mai
 | `db.py` | Cơ sở dữ liệu SQLite và sao lưu |
 | `may-chu.ps1` | Đăng ký chạy nền cùng Windows |
 
+Đóng gói `.exe` trên Windows: `pip install -r requirements.txt pyinstaller`, rồi `python dong_goi.py`. Kết quả nằm trong `dist/DatVatTu`. GitHub Actions cũng tạo sẵn bản này sau mỗi lần cập nhật, trong mục Artifacts của lần chạy.
+
 Chạy kiểm tra: `pip install -r requirements.txt requests`, rồi `python tests/kiem_tra.py`.
